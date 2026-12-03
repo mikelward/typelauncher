@@ -344,6 +344,7 @@ internal fun TypeLauncherApp(
                 )
             },
             onKeyboardAutoShownChanged = viewModel::setKeyboardAutoShown,
+            onSearchBarPositionChanged = viewModel::setSearchBarPosition,
             onWallpaperShownChanged = viewModel::setWallpaperShown,
             onChangeWallpaper = viewModel::openWallpaperPicker,
             onHomeWidgetsShownChanged = viewModel::setHomeWidgetsShown,
@@ -475,6 +476,7 @@ internal fun TypeLauncherApp(
     onAcceptGridOffer: () -> Unit = {},
     onDismissGridOffer: () -> Unit = {},
     onKeyboardAutoShownChanged: (Boolean) -> Unit = {},
+    onSearchBarPositionChanged: (SearchBarPosition) -> Unit = {},
     onWallpaperShownChanged: (Boolean) -> Unit = {},
     onChangeWallpaper: () -> Unit = {},
     onHomeWidgetsShownChanged: (Boolean) -> Unit = {},
@@ -1006,6 +1008,7 @@ internal fun TypeLauncherApp(
                         onDeleteAppFolder = onDeleteAppFolder,
                         onMergeAppFolder = onMergeAppFolder,
                         onKeyboardAutoShownChanged = onKeyboardAutoShownChanged,
+                        onSearchBarPositionChanged = onSearchBarPositionChanged,
                         onWallpaperShownChanged = onWallpaperShownChanged,
                         onChangeWallpaper = onChangeWallpaper,
                         onHomeWidgetsShownChanged = onHomeWidgetsShownChanged,

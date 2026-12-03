@@ -141,6 +141,16 @@ internal enum class DockLayout {
  *
  * Portrait always keeps the dock at the bottom.
  */
+/**
+ * Where Home's search bar sits. [Bottom] lays out the app list, dock and
+ * recents bar first and the search bar last, so it rests on the bottom edge
+ * with the keyboard closed and just above the keyboard while it's up.
+ */
+internal enum class SearchBarPosition {
+    Top,
+    Bottom,
+}
+
 internal enum class LandscapeDockPosition {
     Bottom,
     Right,
@@ -917,6 +927,8 @@ internal data class LauncherUiState(
     // `MainActivity` applies `stateAlwaysHidden` so the keyboard stays down
     // until the user taps the field.
     val isKeyboardAutoShown: Boolean = true,
+    // "Search bar": Top (default) or Bottom. See [SearchBarPosition].
+    val searchBarPosition: SearchBarPosition = SearchBarPosition.Top,
     // The last settled keyboard took no screen space (see
     // `observeKeyboardFloating`), so nothing reserves room for it and the
     // landscape search-box gate counts it as 0dp tall.

@@ -160,6 +160,23 @@ class MainActivityRobolectricScreenshotTest {
         saveScreenshot("compose_home_material_cards_robolectric.png")
     }
 
+    // "Search bar: Bottom" moves the search box under the app list and dock,
+    // resting on the keyboard's reserved space.
+    @Test
+    fun screenshot_home_searchBarAtBottom() {
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { composeRule.activity.viewModel.setSearchBarPosition(SearchBarPosition.Bottom) }
+        composeRule.waitForIdle()
+
+        val search = composeRule.onNodeWithTag(SEARCH_FIELD_TAG).getBoundsInRoot()
+        val dock = composeRule.onNodeWithTag(DOCK_CARD_TAG).getBoundsInRoot()
+        val apps = composeRule.onNodeWithTag(APPS_CARD_TAG).getBoundsInRoot()
+        assertTrue("dock below apps (apps=$apps, dock=$dock)", apps.bottom <= dock.top)
+        assertTrue("search below dock (dock=$dock, search=$search)", dock.bottom <= search.top)
+
+        saveScreenshot("compose_home_search_bar_bottom_robolectric.png")
+    }
+
     @Test
     fun screenshot_home_appFoldersOffer() {
         composeRule.waitForIdle()
