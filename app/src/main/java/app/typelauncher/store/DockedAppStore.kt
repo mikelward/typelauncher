@@ -596,6 +596,19 @@ internal class DockSettingsStore(context: Context) {
         }
 
     /**
+     * Where Home's search bar sits (see [SearchBarPosition]). Stored by name so
+     * an unknown value falls back to [SearchBarPosition.Top], the pre-setting
+     * behavior.
+     */
+    var searchBarPosition: SearchBarPosition
+        get() = sharedPreferences.enumOrDefault(KEY_SEARCH_BAR_POSITION, SearchBarPosition.Top)
+        set(value) {
+            sharedPreferences.edit()
+                .putString(KEY_SEARCH_BAR_POSITION, value.name)
+                .apply()
+        }
+
+    /**
      * "Letter strip": while the app list sorts by name, a letter strip down each
      * side of it jumps the list to a letter. Opt-in, so it defaults off.
      */
@@ -1044,6 +1057,7 @@ internal class DockSettingsStore(context: Context) {
         const val KEY_LETTER_STRIP = "letter_strip"
         const val KEY_GRID_OFFER_ANSWERED = "grid_offer_answered"
         const val KEY_KEYBOARD_AUTO_SHOWN = "keyboard_auto_shown"
+        const val KEY_SEARCH_BAR_POSITION = "search_bar_position"
         const val KEY_KEYBOARD_FLOATING = "keyboard_floating"
         const val KEY_SHOW_WALLPAPER = "show_wallpaper"
         const val KEY_SHOW_HOME_WIDGETS = "show_home_widgets"

@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -92,6 +93,36 @@ class SettingsScreenTest {
         sortOrder = AppListSortOrder.AlphabeticalReversed
         composeRule.waitForIdle()
         composeRule.onNodeWithText(hint).assertDoesNotExist()
+    }
+
+    // "Search bar" is a Top/Bottom dropdown that reports the picked position.
+    @Test
+    fun searchBarPositionDropdownReportsThePickedPosition() {
+        var picked: SearchBarPosition? = null
+        composeRule.setContent {
+            TypeLauncherTheme {
+                SettingsScreen(
+                    state = LauncherUiState(),
+                    innerPadding = PaddingValues(),
+                    onCloseSettings = {},
+                    onRequestDefaultLauncher = {},
+                    onDockEnabledChanged = {},
+                    onAppListLayoutChanged = {},
+                    onDockVisibleIconCountChanged = {},
+                    onAppListSortOrderChanged = {},
+                    onSearchBarPositionChanged = { picked = it },
+                    onUnhideApp = {},
+                    onOpenLauncherAppInfo = {},
+                    onOpenPlayUpdate = {},
+                    onCompletePlayUpdate = {},
+                    onDismissPlayUpdate = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag(SEARCH_BAR_POSITION_DROPDOWN_TAG).performScrollTo().assertTextContains("Top")
+        composeRule.onNodeWithTag(SEARCH_BAR_POSITION_DROPDOWN_TAG).performClick()
+        composeRule.onNodeWithTag("$SEARCH_BAR_POSITION_OPTION_TAG:${SearchBarPosition.Bottom.name}").performClick()
+        assertEquals(SearchBarPosition.Bottom, picked)
     }
 
     // Regression coverage for the crash prompt's relocation from a Home

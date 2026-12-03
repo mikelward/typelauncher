@@ -1797,15 +1797,29 @@ internal fun HomeScreen(
             leftDock.place(0, 0)
             rightDock?.place(constraints.maxWidth - rightDock.width, 0)
             val x = leftInsetPx
-            search.place(x, 0)
-            apps.place(x, search.height + searchSpacingPx)
-            var y = search.height + searchSpacingPx + apps.height
+            // Search bar at the bottom: the same cards in reverse vertical order
+            // for the search box only — apps, dock, recents bar, then search —
+            // so the box rests on this layout's bottom edge, which is the top
+            // of the keyboard reservation while the keyboard is up and the nav
+            // inset once it's dismissed. Heights are unchanged, so flipping the
+            // setting never resizes the app list.
+            var y = 0
+            if (state.searchBarPosition == SearchBarPosition.Top) {
+                search.place(x, 0)
+                y = search.height + searchSpacingPx
+            }
+            apps.place(x, y)
+            y += apps.height
             if (dock != null && dock.height > 0) {
                 dock.place(0, y + spacingPx)
                 y += spacingPx + dock.height
             }
             if (bar.height > 0) {
                 bar.place(x, y + spacingPx)
+                y += spacingPx + bar.height
+            }
+            if (state.searchBarPosition == SearchBarPosition.Bottom) {
+                search.place(x, y + searchSpacingPx)
             }
             if (reveal.height > 0) {
                 // Below the layout's bottom edge the padding chain is: one
@@ -7780,6 +7794,7 @@ internal fun SettingsScreen(
     onDeleteAppFolder: (AppFolderDef) -> Unit = {},
     onMergeAppFolder: (AppFolderDef, AppFolderDef) -> Unit = { _, _ -> },
     onKeyboardAutoShownChanged: (Boolean) -> Unit = {},
+    onSearchBarPositionChanged: (SearchBarPosition) -> Unit = {},
     onWallpaperShownChanged: (Boolean) -> Unit = {},
     onChangeWallpaper: () -> Unit = {},
     onHomeWidgetsShownChanged: (Boolean) -> Unit = {},
@@ -8252,6 +8267,22 @@ internal fun SettingsScreen(
                         modifier = Modifier.testTag(KEYBOARD_AUTO_SHOW_SWITCH_TAG),
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            stringResource(R.string.settings_search_bar_position_title),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    SearchBarPositionDropdown(
+                        selected = state.searchBarPosition,
+                        onPositionChanged = onSearchBarPositionChanged,
+                    )
+                }
                 WallpaperSettingsRows(
                     isWallpaperShown = state.isWallpaperShown,
                     onWallpaperShownChanged = onWallpaperShownChanged,
@@ -8695,6 +8726,45 @@ private fun DockLayoutDropdown(
                     onLayoutChanged(DockLayout.TitleBelow)
                 },
             )
+        }
+    }
+}
+
+@Composable
+private fun SearchBarPositionDropdown(
+    selected: SearchBarPosition,
+    onPositionChanged: (SearchBarPosition) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    fun labelRes(position: SearchBarPosition) = when (position) {
+        SearchBarPosition.Top -> R.string.settings_search_bar_position_option_top
+        SearchBarPosition.Bottom -> R.string.settings_search_bar_position_option_bottom
+    }
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.testTag(SEARCH_BAR_POSITION_DROPDOWN_TAG),
+        ) {
+            Text(stringResource(labelRes(selected)))
+            Icon(
+                LauncherIcons.ArrowDropDown,
+                contentDescription = null,
+            )
+        }
+        LauncherDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            SearchBarPosition.entries.forEach { position ->
+                DropdownMenuItem(
+                    text = { LauncherMenuItemText(stringResource(labelRes(position))) },
+                    modifier = Modifier.testTag("$SEARCH_BAR_POSITION_OPTION_TAG:${position.name}"),
+                    onClick = {
+                        expanded = false
+                        onPositionChanged(position)
+                    },
+                )
+            }
         }
     }
 }

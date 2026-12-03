@@ -515,6 +515,7 @@ internal class LauncherViewModel(
             isAiSortEnabled = appFolderStore.isAiSortEnabled,
             isAiSortOfferPending = !appFolderStore.isAiOfferAnswered && !appFolderStore.isAiSortEnabled,
             isKeyboardAutoShown = dockSettingsStore.isKeyboardAutoShown,
+            searchBarPosition = dockSettingsStore.searchBarPosition,
             isKeyboardFloating = dockSettingsStore.isKeyboardFloating,
             isWallpaperShown = dockSettingsStore.isWallpaperShown,
             isHomeWidgetsShown = dockSettingsStore.isHomeWidgetsShown,
@@ -5806,6 +5807,12 @@ internal class LauncherViewModel(
         dockSettingsStore.isKeyboardAutoShown = isAutoShown
         _uiState.update { it.copy(isKeyboardAutoShown = isAutoShown) }
         logState("setKeyboardAutoShown=%s", isAutoShown)
+    }
+
+    fun setSearchBarPosition(position: SearchBarPosition) {
+        dockSettingsStore.searchBarPosition = position
+        _uiState.update { it.copy(searchBarPosition = position) }
+        logState("setSearchBarPosition=%s", position)
     }
 
     fun setWallpaperShown(isShown: Boolean) {
