@@ -265,7 +265,6 @@ au.com.nab.staff	TOOLS
 au.com.nabtrade.mobile	FINANCE
 au.com.optus.mfm	TOOLS
 au.com.optus.optusstadium	SPORTS
-au.com.optus.selfservice	TOOLS
 au.com.realcommercial.app	BUSINESS
 au.com.realestate.app	HOUSE_AND_HOME
 au.com.realestate.cxss	BUSINESS
@@ -1150,7 +1149,6 @@ com.barclays.wealthdirect	FINANCE
 com.barefeet.birdsong	EDUCATION
 com.barrons.us	NEWS_AND_MAGAZINES
 com.basecamp.app	PRODUCTIVITY
-com.basecamp.hey	COMMUNICATION
 com.basecamp.heycalendar	PRODUCTIVITY
 com.basenjiapps.breeze	HEALTH_AND_FITNESS
 com.basmo.BibleChat	BOOKS_AND_REFERENCE
@@ -2073,7 +2071,6 @@ com.earthmap.worldmap.satelliteview.livemaps.streetview.weather.gps.navigation.m
 com.easeus.evwapp	ENTERTAINMENT
 com.easeus.mobisaver	TOOLS
 com.easeus.vocal	MUSIC_AND_AUDIO
-com.easilydo.mail	PRODUCTIVITY
 com.eastwest.mobile.dxp.business	FINANCE
 com.easy.drum.pad.beat.maker.music.dj.piano.tiles	ENTERTAINMENT
 com.easy.notepad.note	PRODUCTIVITY
@@ -2435,7 +2432,6 @@ com.flavionet.android.cinema.pro	PHOTOGRAPHY
 com.flexcil.flexcilnote	PRODUCTIVITY
 com.flexipurchase.expenses	FINANCE
 com.fli.android.newsmaxapp	NEWS_AND_MAGAZINES
-com.flightradar24free	TRAVEL_AND_LOCAL
 com.flipkart.seller	BUSINESS
 com.floraincognita.app.floraincognita	EDUCATION
 com.flowkey.app	EDUCATION
@@ -4721,7 +4717,6 @@ com.rbs.mobile.investisir	FINANCE
 com.rbs.premiermembershipservices	FINANCE
 com.rd.tengfei.bdnotification	HEALTH_AND_FITNESS
 com.read.goodnovel	BOOKS_AND_REFERENCE
-com.readdle.spark	PRODUCTIVITY
 com.reader.bookmood	BOOKS_AND_REFERENCE
 com.reader.books	BOOKS_AND_REFERENCE
 com.readermobile	PRODUCTIVITY
@@ -5859,7 +5854,6 @@ com.weather.nold.forecast	WEATHER
 com.weathergroup.localnow	NEWS_AND_MAGAZINES
 com.weatherradarhome.weather.forecast.live.radar.aqi.android	WEATHER
 com.weaver.app.prod	ENTERTAINMENT
-com.weawow	WEATHER
 com.webcomics.manga	COMICS
 com.webfic.novel	BOOKS_AND_REFERENCE
 com.webook.android	ENTERTAINMENT
@@ -6081,7 +6075,6 @@ com.zinio.mobile.android.reader	NEWS_AND_MAGAZINES
 com.zip.blood.pressure	HEALTH_AND_FITNESS
 com.ziprecruiter.android.release	BUSINESS
 com.zoho.expense	BUSINESS
-com.zoho.mail	COMMUNICATION
 com.zoho.meeting	BUSINESS
 com.zoho.sheet.android	PRODUCTIVITY
 com.zona.aimusic	MUSIC_AND_AUDIO
@@ -6216,7 +6209,6 @@ es.santander.Criptocalculadora	FINANCE
 eu.bandainamcoent.LNDC	COMICS
 eu.coolblue.shop	SHOPPING
 eu.eleader.mobilebanking.bre	BUSINESS
-eu.faircode.email	COMMUNICATION
 eu.faircode.netguard	TOOLS
 eu.qonto.qonto	FINANCE
 eu.unicredit.ial	TOOLS
@@ -6815,7 +6807,6 @@ no.mobitroll.kahoot.android	EDUCATION
 no.nrk.mobil.app	NEWS_AND_MAGAZINES
 no.nrk.mobil.radio	MUSIC_AND_AUDIO
 no.nrk.tv	ENTERTAINMENT
-no.nrk.yr	WEATHER
 nocrop.photoeditor.squarequick	PHOTOGRAPHY
 notas.notepad.basenote	PRODUCTIVITY
 note.notepad.todo.notebook	PRODUCTIVITY
@@ -6905,7 +6896,6 @@ org.gtaf.seerah	EDUCATION
 org.howwefeel.moodmeter	HEALTH_AND_FITNESS
 org.inaturalist.seek	EDUCATION
 org.jw.jwlibrary.mobile	BOOKS_AND_REFERENCE
-org.kman.AquaMail	BUSINESS
 org.koboc.collect.android	TOOLS
 org.kustom.lockscreen	PERSONALIZATION
 org.kustom.wallpaper	PERSONALIZATION

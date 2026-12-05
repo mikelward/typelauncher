@@ -273,6 +273,64 @@ class KnownAppsTest {
     }
 
     @Test
+    fun diabetesEmailWeatherAiTravelVpnAndCarrierApps_arePlaced() {
+        for ((label, category) in listOf(
+            "CamAPS FX" to AppCategory.Health,
+            "xDrip+" to AppCategory.Health,
+            "Juggluco" to AppCategory.Health,
+            "FreeStyle LibreLink - GB" to AppCategory.Health,
+            "MiniMed Mobile" to AppCategory.Health,
+            "Diabetes:M" to AppCategory.Health,
+            "Glucose Buddy" to AppCategory.Health,
+            "Rangemo" to AppCategory.Health,
+            "Fastmail" to AppCategory.Office,
+            "Tuta Mail" to AppCategory.Office,
+            "K-9 Mail" to AppCategory.Office,
+            "Thunderbird" to AppCategory.Office,
+            "Hello Weather" to AppCategory.Weather,
+            "CARROT Weather" to AppCategory.Weather,
+            "Ventusky" to AppCategory.Weather,
+            "Hark Pro" to AppCategory.Ai,
+            "Muse from Meta" to AppCategory.Ai,
+            "Character AI" to AppCategory.Ai,
+            "Travelmo" to AppCategory.Travel,
+            "Flighty" to AppCategory.Travel,
+            "Flightradar24" to AppCategory.Travel,
+            "WG Tunnel" to AppCategory.Internet,
+            "AmneziaVPN" to AppCategory.Internet,
+            "Honest Mobile" to AppCategory.Phone,
+            "Google Fi" to AppCategory.Phone,
+            "Holafly" to AppCategory.Phone,
+            "Talkmobile" to AppCategory.Phone,
+        )) {
+            assertEquals(label, category, knownAppCategory("com.example.app", label))
+        }
+        for ((packageName, category) in listOf(
+            "com.camdiab.fx_alert.mmoll" to AppCategory.Health,
+            "com.camdiab.fx_alert.mgdl" to AppCategory.Health,
+            "com.freestylelibre3.app.gb" to AppCategory.Health,
+            "com.eveningoutpost.dexdrip" to AppCategory.Health,
+            "app.rangemo" to AppCategory.Health,
+            "com.fastmail.app" to AppCategory.Office,
+            "com.helloweatherapp" to AppCategory.Weather,
+            "com.hark.android" to AppCategory.Ai,
+            "app.travelmo" to AppCategory.Travel,
+            "com.zaneschepke.wireguardautotunnel" to AppCategory.Internet,
+            "com.honestmobile.co.uk" to AppCategory.Phone,
+            "com.mobileaware.tmuk" to AppCategory.Phone,
+            "com.massresponse.spusuuk" to AppCategory.Phone,
+            "com.hutchison3g.sundae" to AppCategory.Phone,
+            "com.cpw" to AppCategory.Phone,
+            "au.com.optus.selfservice" to AppCategory.Phone,
+            "au.com.amaysim.android" to AppCategory.Phone,
+        )) {
+            assertEquals(packageName, category, knownAppCategory(packageName))
+        }
+        // Not every Muse is the AI agent.
+        assertEquals(null, knownAppCategory("com.example.app", "Muse"))
+    }
+
+    @Test
     fun theMaintainersAppsAndTheirNeighbors_arePlaced() {
         // The maintainer, 2026-11-21: the apps Google Play was asked about,
         // by name (as a sideloaded copy would have) and by package.
