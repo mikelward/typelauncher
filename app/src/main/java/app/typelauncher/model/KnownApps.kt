@@ -716,7 +716,40 @@ private val LABEL_BRANDS: List<Pair<String, AppCategory>> = listOf(
     "österreichische post", "post ag", "swiss post", "die post", "bpost", "omniva", "inpost",
 ).map { it to AppCategory.Post } + listOf(
     "gmx", "web de", "t online", "seznam email",
-).map { it to AppCategory.Office }
+    // Email apps, beside Gmail and Outlook.
+    "fastmail", "tuta mail", "tutanota", "spark mail", "k 9 mail", "thunderbird", "fairemail",
+    "aqua mail", "bluemail", "hey email", "zoho mail", "edison mail", "mailbox org", "mailfence",
+    "canary mail", "proton mail",
+).map { it to AppCategory.Office } + listOf(
+    // Diabetes: closed-loop insulin, glucose sensors and their logbooks.
+    "camaps", "xdrip", "juggluco", "librelink", "libreview", "minimed", "guardian connect",
+    "glooko", "androidaps", "eversense", "onetouch reveal", "contour diabetes", "diabox",
+    "sugarmate", "nightscout", "gluroo", "carelink", "t slim", "dario health", "rangemo",
+).map { it to AppCategory.Health } + listOf(
+    // Weather apps whose names don't all say "weather".
+    "hello weather", "carrot weather", "breezy weather", "weawow", "rainviewer", "ventusky",
+    "meteoswiss", "warnwetter", "willyweather", "windy com", "mercury weather", "overdrop",
+    "today weather", "flowx", "zoom earth", "meteored", "meteoblue", "clime",
+).map { it to AppCategory.Weather } + listOf(
+    // AI assistants and agents.
+    "hark pro", "muse from meta", "meta muse", "character ai", "kimi", "qwen", "doubao",
+    "notebooklm", "google ai studio", "mistral ai", "poe ai", "pi ai", "manus ai", "replika",
+).map { it to AppCategory.Ai } + listOf(
+    // Flight trackers and trip planners.
+    "travelmo", "flighty", "flightradar24", "flightaware", "app in the air", "tripcase",
+    "kayak", "google flights", "momondo", "kiwi com", "trip com", "opodo", "edreams",
+).map { it to AppCategory.Travel } + listOf(
+    // WireGuard clients and other VPN tunnels.
+    "wg tunnel", "amnezia vpn", "amneziavpn", "outline vpn", "v2rayng", "hiddify", "nekobox",
+    "protonvpn", "proton vpn", "nordvpn", "expressvpn",
+).map { it to AppCategory.Internet } + listOf(
+    // Mobile carriers and eSIMs: UK, US and Australia.
+    "honest mobile", "ecotalk", "spusu", "1p mobile", "asda mobile", "superdrug mobile",
+    "lebara mobile", "vodafone uk", "google fi", "ting mobile", "red pocket", "h2o wireless",
+    "ultra mobile", "consumer cellular", "tracfone", "straight talk", "total wireless",
+    "metro by t mobile", "felix mobile", "belong mobile", "holafly", "nomad esim", "ubigi",
+    "esim me", "gigsky", "truely", "talkmobile",
+).map { it to AppCategory.Phone }
 
 // Keywords that must start a word: "ebook" sits inside "Facebook" and
 // "Notebook" (Codex on PR #866), "sport" inside "Transport" and "Passport"
@@ -754,6 +787,10 @@ private val LABEL_WORDS = listOf(
     "fitness" to AppCategory.Health,
     "gym" to AppCategory.Health,
     "workout" to AppCategory.Health,
+    // Diabetes apps: "Diabetes:M", "Glucose Buddy", "Insulin Calculator".
+    "diabetes" to AppCategory.Health,
+    "glucose" to AppCategory.Health,
+    "insulin" to AppCategory.Health,
     "authenticator" to AppCategory.Security,
     "password" to AppCategory.Security,
     "antivirus" to AppCategory.Security,
@@ -901,6 +938,10 @@ private val KNOWN_PACKAGE_PREFIXES = listOf(
     // Diabetes devices, Kaiser Permanente, and Digifit, which builds many gyms' apps
     // (maintainer, 2026-11-21).
     "com.dexcom." to AppCategory.Health,
+    // CamAPS FX in mmol/L and mg/dL, each country's; FreeStyle LibreLink for each country.
+    "com.camdiab." to AppCategory.Health,
+    "com.freestylelibre." to AppCategory.Health,
+    "com.freestylelibre3." to AppCategory.Health,
     "org.dayup.stocks" to AppCategory.Finance,
     "com.trendmicro." to AppCategory.Security,
     // Chrome Beta, Dev and Canary.
@@ -1499,5 +1540,33 @@ private val KNOWN_PACKAGES = listOf(
     """,
     AppCategory.Travel to """
         com.thomson.mythomson
+    """,
+    AppCategory.Health to """
+        app.rangemo com.eveningoutpost.dexdrip tk.glucodata com.medtronic.diabetes.minimedmobile
+        com.medtronic.diabetes.guardianconnect com.glooko.logbook info.nightscout.androidaps app.aaps
+        com.ascensia.contour com.lifescan.reveal com.senseonics.androidapp
+    """,
+    AppCategory.Office to """
+        com.fastmail.app de.tutao.tutanota com.readdle.spark com.fsck.k9 net.thunderbird.android
+        eu.faircode.email org.kman.AquaMail me.bluemail.mail com.basecamp.hey com.zoho.mail
+        com.easilydo.mail
+    """,
+    AppCategory.Weather to """
+        com.helloweatherapp com.grailr.carrotweather no.nrk.yr org.breezyweather com.weawow
+        ch.admin.meteoswiss de.dwd.warnapp
+    """,
+    AppCategory.Ai to """
+        com.hark.android
+    """,
+    AppCategory.Travel to """
+        app.travelmo com.flightyapp.flighty com.flightradar24free com.flightaware.android.liveFlightTracker
+    """,
+    AppCategory.Internet to """
+        com.zaneschepke.wireguardautotunnel org.amnezia.vpn org.outline.android.client com.v2ray.ang
+        app.hiddify.com de.blinkt.openvpn net.openvpn.openvpn
+    """,
+    AppCategory.Phone to """
+        com.honestmobile.co.uk com.mobileaware.tmuk com.massresponse.spusuuk com.hutchison3g.sundae
+        com.cpw au.com.optus.selfservice au.com.amaysim.android com.google.android.apps.tycho
     """,
 )
