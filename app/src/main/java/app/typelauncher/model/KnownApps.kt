@@ -1556,7 +1556,7 @@ private val KNOWN_PACKAGES = listOf(
         ch.admin.meteoswiss de.dwd.warnapp
     """,
     AppCategory.Ai to """
-        com.hark.android
+        com.hark.android com.facebook.aura
     """,
     AppCategory.Travel to """
         app.travelmo com.flightyapp.flighty com.flightradar24free com.flightaware.android.liveFlightTracker

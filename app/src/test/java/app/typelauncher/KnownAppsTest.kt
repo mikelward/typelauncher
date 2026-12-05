@@ -314,6 +314,7 @@ class KnownAppsTest {
             "com.fastmail.app" to AppCategory.Office,
             "com.helloweatherapp" to AppCategory.Weather,
             "com.hark.android" to AppCategory.Ai,
+            "com.facebook.aura" to AppCategory.Ai,
             "app.travelmo" to AppCategory.Travel,
             "com.zaneschepke.wireguardautotunnel" to AppCategory.Internet,
             "com.honestmobile.co.uk" to AppCategory.Phone,
