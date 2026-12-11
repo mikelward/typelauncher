@@ -63,7 +63,7 @@ internal class LauncherAppWidgetHost(
     // background thread because the read blocks on the prefs file parse and
     // this host is constructed in MainActivity.onCreate — the cold-start /
     // first-frame path must not wait on disk.
-    cacheLoadExecutor: Executor = Executor { task -> Thread(task, "widget-size-cache-load").start() },
+    cacheLoadExecutor: Executor = LauncherDispatchers.widgetCacheLoadExecutor(),
 ) : AppWidgetHost(context, hostId) {
     // Last size hint sent to each widget via updateAppWidgetSize, in dp.
     // Persisted across process restarts so the very first layout pass on a

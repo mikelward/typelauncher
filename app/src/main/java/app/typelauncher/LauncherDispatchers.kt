@@ -1,29 +1,65 @@
 package app.typelauncher
 
 import androidx.annotation.VisibleForTesting
+import java.util.concurrent.Executor
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.asExecutor
 
 /**
- * The dispatcher [MainActivity] and [LauncherViewModel] hop their blocking work
- * onto — the fresh `LauncherApps` query, icon loads, widget-host IPC.
+ * The dispatchers the launcher hops its background IO and CPU work onto — the
+ * fresh `LauncherApps` query, icon loads, widget-host IPC, wallpaper lookups,
+ * contact photos, and bug-report collection.
  *
- * Both already take it as a constructor parameter or a field, which is enough
- * for a test that builds them itself. It is not enough for a Robolectric test
- * that launches the real activity: `ActivityScenario` constructs it, and by the
- * time the test holds a reference the startup app load is already running. So
- * the default is read from here, before either object exists.
+ * `MainActivity` and `LauncherViewModel` already take a dispatcher as a field
+ * or constructor parameter, which is enough for tests that construct them
+ * directly. It is not enough for Robolectric Compose tests that launch the
+ * real activity or compose production surfaces (`AppIcon`, `HostedWidgetCard`,
+ * `WallpaperBarContrast`, etc.), where singleton loaders and `LaunchedEffect`s
+ * start work immediately.
  *
- * Left at [Dispatchers.IO] in production. A test that launches the activity
- * sets [testOverride] to a dispatcher it controls and clears it afterwards;
- * otherwise the suite runs real background threads against Robolectric's
- * single-threaded main looper, and work outlives the test that started it.
+ * Left at [Dispatchers.IO], [Dispatchers.Default], and the background widget
+ * cache thread in production. A Robolectric test sets [testOverride] to a
+ * main-looper dispatcher and clears it afterwards; otherwise real worker
+ * threads complete while `createAndroidComposeRule`'s `UnconfinedTestDispatcher`
+ * resumes `LaunchedEffect` / `produceState` inline on the completing thread,
+ * mutating Compose state concurrently with `AndroidComposeView.onMeasure`
+ * (`performMeasureAndLayout called during measure layout`) and outliving the
+ * test that started them.
  */
 internal object LauncherDispatchers {
     @VisibleForTesting
+    @Volatile
     internal var testOverride: CoroutineDispatcher? = null
 
     val io: CoroutineDispatcher get() = testOverride ?: Dispatchers.IO
+
+    val default: CoroutineDispatcher get() = testOverride ?: Dispatchers.Default
+
+    /**
+     * Resolves [default] on every dispatch, for process-lifetime scopes
+     * ([AppIconLoader], [TypeLauncherApp.appScope]) created once before a test
+     * rule installs [testOverride].
+     */
+    val defaultScopeDispatcher: CoroutineDispatcher = object : CoroutineDispatcher() {
+        override fun isDispatchNeeded(context: CoroutineContext): Boolean =
+            default.isDispatchNeeded(context)
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            default.dispatch(context, block)
+        }
+    }
+
+    /**
+     * Default executor for [LauncherAppWidgetHost]'s one-time persisted
+     * size-cache read: its own daemon-style thread in production, or
+     * [testOverride] when a test confines background work to the main looper.
+     */
+    fun widgetCacheLoadExecutor(): Executor =
+        testOverride?.asExecutor()
+            ?: Executor { task -> Thread(task, "widget-size-cache-load").start() }
 
     /**
      * Where an app or shortcut launch's binder call runs. Separate from [io]
@@ -31,6 +67,7 @@ internal object LauncherDispatchers {
      * them) without also making the startup app load synchronous.
      */
     @VisibleForTesting
+    @Volatile
     internal var launchTestOverride: CoroutineDispatcher? = null
 
     val launch: CoroutineDispatcher get() = launchTestOverride ?: Dispatchers.IO

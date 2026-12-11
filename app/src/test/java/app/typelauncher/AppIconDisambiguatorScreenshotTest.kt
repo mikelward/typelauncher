@@ -35,11 +35,13 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppIconDisambiguatorScreenshotTest {
 
+    private val ioDispatcherRule = MainLooperIoDispatcherRule()
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain
-        .outerRule(SeedAmbiguousAppsRule())
+        .outerRule(ioDispatcherRule)
+        .around(SeedAmbiguousAppsRule())
         .around(composeRule)
 
     @Before

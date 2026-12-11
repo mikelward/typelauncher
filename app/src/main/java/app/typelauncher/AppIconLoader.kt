@@ -30,10 +30,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.getSystemService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
@@ -143,7 +143,7 @@ internal object AppIconLoader {
     // `inFlight` is guarded by a JVM monitor (not a `Mutex`) because `evict` needs to
     // detach matching entries from non-suspending `LauncherApps.Callback` paths, and
     // every critical section here is just a map operation — no suspension while held.
-    private val loaderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val loaderScope = CoroutineScope(SupervisorJob() + LauncherDispatchers.defaultScopeDispatcher)
     private val inFlightLock = Any()
     private val inFlight = mutableMapOf<CacheKey, Deferred<ImageBitmap?>>()
 
@@ -196,7 +196,7 @@ internal object AppIconLoader {
         // happens-before edge for the lateinit write is established by the
         // monitor.
         lateinit var self: Deferred<ImageBitmap?>
-        self = loaderScope.async {
+        self = loaderScope.async(LauncherDispatchers.default) {
             try {
                 producer()?.also { bitmap ->
                     synchronized(inFlightLock) {
@@ -243,7 +243,7 @@ internal object AppIconLoader {
             val file = File(path)
             if (file.isFile) {
                 val overrideStart = SystemClock.elapsedRealtime()
-                val override = withContext(Dispatchers.IO) { decodeOverrideBitmap(file, sizePx) }
+                val override = withContext(LauncherDispatchers.io) { decodeOverrideBitmap(file, sizePx) }
                 trace.incrementMetric("override_ms", SystemClock.elapsedRealtime() - overrideStart)
                 if (override != null) {
                     val themedColors = themedColorsOrNull(context)
@@ -257,7 +257,7 @@ internal object AppIconLoader {
                     // alpha silhouette becomes the glyph. The chosen art returns
                     // as soon as the theme switches back to Default.
                     trace.setAttribute("result", "override_themed")
-                    return@traceBlock withContext(Dispatchers.Default) {
+                    return@traceBlock withContext(LauncherDispatchers.default) {
                         normalizeToTileOrNull(
                             BitmapDrawable(context.resources, override),
                             sizePx,
@@ -272,14 +272,14 @@ internal object AppIconLoader {
             }
         }
         val resolveStart = SystemClock.elapsedRealtime()
-        val drawable = withContext(Dispatchers.IO) { resolve(context, app) }
+        val drawable = withContext(LauncherDispatchers.io) { resolve(context, app) }
         trace.incrementMetric("resolve_ms", SystemClock.elapsedRealtime() - resolveStart)
         if (drawable == null) {
             trace.setAttribute("result", "drawable_missing")
             return@traceBlock null
         }
         val bitmapStart = SystemClock.elapsedRealtime()
-        val bitmap = withContext(Dispatchers.Default) {
+        val bitmap = withContext(LauncherDispatchers.default) {
             // Normalize to a full-bleed tile so padded/legacy icons fill the
             // launcher's rounded-rectangle shape instead of floating on the
             // surface plate as a gray square. Adaptive icons pass through
@@ -677,6 +677,20 @@ internal object AppIconLoader {
             cache.evictAll()
         }
         cacheGeneration.intValue++
+    }
+
+    /**
+     * Cancels and detaches every in-flight load. Robolectric suites that share
+     * this process-global loader call this on teardown so an unfinished load
+     * started by one test cannot run on the next test's looper or repopulate
+     * its cache.
+     */
+    @VisibleForTesting
+    internal fun cancelInFlightForTest() {
+        val pending = synchronized(inFlightLock) {
+            inFlight.values.toList().also { inFlight.clear() }
+        }
+        pending.forEach { it.cancel() }
     }
 
     private fun recordCacheLookup(hit: Boolean) {
