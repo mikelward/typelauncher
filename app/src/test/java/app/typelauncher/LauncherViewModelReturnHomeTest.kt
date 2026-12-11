@@ -6,6 +6,7 @@ import android.content.pm.ResolveInfo
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -109,22 +110,31 @@ class LauncherViewModelReturnHomeTest {
     }
 
     @Test
-    fun returnToLauncherHomeBumpsHomeReturnTokenEachTime() {
+    fun returnToLauncherHomeEmitsHomeReturnEventWithoutMutatingCleanUiState() {
         seedApp("Mail", "com.example.mail")
         val viewModel = newViewModel()
         idle()
 
-        val before = viewModel.uiState.value.homeReturnToken
-        viewModel.returnToLauncherHome()
-        val afterFirst = viewModel.uiState.value.homeReturnToken
-        viewModel.returnToLauncherHome()
-        val afterSecond = viewModel.uiState.value.homeReturnToken
+        val events = mutableListOf<Unit>()
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            viewModel.homeReturnEvents.collect { events += it }
+        }
+        try {
+            val stateBefore = viewModel.uiState.value
+            viewModel.returnToLauncherHome()
+            val stateAfterFirst = viewModel.uiState.value
+            viewModel.returnToLauncherHome()
+            val stateAfterSecond = viewModel.uiState.value
 
-        // The token is what an open dock folder watches to close itself; it must
-        // change on every return to Home, including a plain home press on an
-        // already-empty Home (which otherwise leaves the rest of the state alone).
-        assertEquals(before + 1, afterFirst)
-        assertEquals(before + 2, afterSecond)
+            // Open dock / app-list folders observe homeReturnEvents to close
+            // themselves on every return to Home, without mutating uiState and
+            // recomposing the root tree when Home is already clean.
+            assertEquals(2, events.size)
+            assertSame(stateBefore, stateAfterFirst)
+            assertSame(stateBefore, stateAfterSecond)
+        } finally {
+            job.cancel()
+        }
     }
 
     @Test

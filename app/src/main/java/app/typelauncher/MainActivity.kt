@@ -2008,11 +2008,15 @@ class MainActivity : ComponentActivity() {
             level,
             level.trimMemoryDescription(),
         )
-        // Only the UI-hidden and background levels trim. The foreground levels
-        // (RUNNING_MODERATE and friends) arrive while the launcher is on screen,
-        // where the cache is doing the job it is sized for and dropping it would
-        // re-rasterize icons the user is looking at.
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && ::viewModel.isInitialized) {
+        // Only trim on background memory-pressure levels above UI_HIDDEN.
+        // Foreground levels (RUNNING_MODERATE and friends) arrive while the
+        // launcher is on screen; TRIM_MEMORY_UI_HIDDEN arrives right before
+        // onStop on every departure, where onStop already runs
+        // persistIconSnapshot() followed by trimIconCacheToPriority() (and
+        // skips trimming across activity recreations). Trimming here at
+        // UI_HIDDEN ran the 500-app priority scan twice per departure and
+        // trimmed before the snapshot.
+        if (level > ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && ::viewModel.isInitialized) {
             viewModel.trimIconCacheToPriority()
         }
     }

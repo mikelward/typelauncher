@@ -572,6 +572,17 @@ internal class LauncherViewModel(
     )
     val keyboardShowRequests: SharedFlow<Unit> = _keyboardShowRequests.asSharedFlow()
 
+    // Emitted on every `returnToLauncherHome()` call (HOME press / launcher
+    // entry intent). Transient Home UI (open app-list folder, open dock folder)
+    // collects this flow to close itself without mutating LauncherUiState and
+    // forcing a root recomposition when Home is already clean.
+    private val _homeReturnEvents = MutableSharedFlow<Unit>(
+        replay = 0,
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val homeReturnEvents: SharedFlow<Unit> = _homeReturnEvents.asSharedFlow()
+
     // A one-shot ask to the Activity to request CALL_PHONE for a contact's Call
     // action (the ViewModel has no Activity to prompt from). The number waiting
     // on the grant is parked here; the result comes back via
@@ -2229,9 +2240,9 @@ internal class LauncherViewModel(
                 isRecentsOpen = false,
                 query = "",
                 contactActionsMode = null,
-                homeReturnToken = it.homeReturnToken + 1,
             )
         }
+        _homeReturnEvents.tryEmit(Unit)
         // Clearing the query has to rebuild the filtered list so the app list
         // matches the now-empty search field. Skip the rebuild when nothing was
         // typed so a plain home press on an already-empty Home doesn't churn
