@@ -172,7 +172,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsControllerCompat
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -7898,7 +7897,7 @@ internal fun SettingsScreen(
         // to its theme-derived color: on a refresh, holding the old value
         // would draw this wallpaper's bare text in the *previous* wallpaper's
         // contrast, which can be exactly inverted.
-        val darkIcons = withContext(Dispatchers.IO) { wallpaperSupportsDarkText(context) }
+        val darkIcons = withContext(LauncherDispatchers.io) { wallpaperSupportsDarkText(context) }
         wallpaperDarkText = darkIcons
         // The bars fall back to the page surface's own luminance for the same
         // reason, rather than being left on the old wallpaper's value.

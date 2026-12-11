@@ -221,9 +221,15 @@
 
 ## CI
 
-- [ ] **Intermittent: `MainActivityRobolectricScreenshotTest.workDockCard_expandsToSecondRowWhenWorkAppsExceedOneRow`**
+- [x] **Intermittent: `MainActivityRobolectricScreenshotTest.workDockCard_expandsToSecondRowWhenWorkAppsExceedOneRow`**
       failed once locally (2026-11-21) with "performMeasureAndLayout called during measure layout",
-      then passed on a re-run, with and without that day's rules changes. Find the cause before it reaches CI.
+      then passed on a re-run, with and without that day's rules changes. Same root cause as the
+      recurrence below: `AppIconLoader`, `LauncherAppWidgetHost`, `TypeLauncherApp.appScope`, and
+      Compose-hosted effects (`WidgetsScreen`, `WallpaperBackdrop`, `HomeScreen`,
+      `ContactActionsSheet`, `ContactPhotoLoader`, `BugReport`) still dispatched onto real worker
+      threads, which resumed `createAndroidComposeRule`'s `UnconfinedTestDispatcher` inline off the
+      main thread mid-measure. All now route through `LauncherDispatchers` and all Compose
+      screenshot suites share `MainLooperIoDispatcherRule`.
 
 - [ ] **Check `AGENTS.md` < 24,000 bytes in CI** (as mikelward/stopdash#932 plans): add
       `test "$(wc -c < AGENTS.md)" -lt 24000` to `.github/workflows/ci.yml` on the
@@ -325,6 +331,27 @@
   failed with `performMeasureAndLayout called during measure layout` during
   input dispatch in a full `./gradlew test`, then passed twice alone and in a
   full run of the class.
+
+  **Root cause of the recurrence found and fixed (2026-12-11).** Seen again
+  twice on PR #925 (`screenshot_appListIconOnly_overflowingGrid` failing with
+  `performMeasureAndLayout called during measure layout` inside top-level
+  `Choreographer.doFrame -> AndroidComposeView.onMeasure -> MeasureAndLayoutDelegate.measureOnly`).
+  Only `MainActivity`, `LauncherViewModel`, and `PinShortcutActivity` had been
+  wired through `LauncherDispatchers`; `AppIconLoader` (`loaderScope` +
+  `performLoad`), `LauncherAppWidgetHost` (`widget-size-cache-load` thread),
+  `TypeLauncherApp.appScope`, `WidgetsScreen`, `WallpaperBackdrop`,
+  `HomeScreen` (Settings wallpaper check), `ContactPhotoLoader`,
+  `ContactActionsSheet`, and `BugReport` still used hardcoded
+  `Dispatchers.IO`, `Dispatchers.Default`, or raw threads. Because
+  `createAndroidComposeRule` uses `UnconfinedTestDispatcher`, completing a
+  suspension on a real worker thread resumed `LaunchedEffect` / `produceState`
+  inline on that worker thread, mutating Compose state and re-entering layout
+  concurrently with the main thread's `onMeasure` — and `AppIconLoader`'s
+  singleton `loaderScope` outlived the test into the next. All of those paths
+  now route through `LauncherDispatchers`, `MainLooperIoDispatcherRule` cancels
+  leftover `AppIconLoader` / `appScope` work on teardown and is shared across
+  every Compose screenshot suite, and `LauncherDispatchersConfinementTest`
+  guards the wiring.
 
 - **Reconcile the docs-lane classifier with the release-notes-skip classifier
   for `PRIVACY.md`, and reconsider forcing it onto the code lane at all.**

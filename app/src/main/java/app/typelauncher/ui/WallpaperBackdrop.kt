@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsControllerCompat
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -82,7 +81,7 @@ internal fun WallpaperBarContrast(wallpaperVisible: Boolean) {
         // no hint, rather than keeping the previous one's: on a refresh the
         // cached value belongs to a wallpaper that is no longer on screen, and
         // it can be exactly the wrong way round for the one that is.
-        val darkIcons = withContext(Dispatchers.IO) { wallpaperSupportsDarkText(context) }
+        val darkIcons = withContext(LauncherDispatchers.io) { wallpaperSupportsDarkText(context) }
             ?: surfaceIsLight
         context.findActivity()?.window?.let { window ->
             val bars = WindowInsetsControllerCompat(window, view)
@@ -236,7 +235,7 @@ internal fun rememberWallpaperColorsGeneration(
         // Settings page — both first-frame paths, where a slow system service
         // must not cost a frame.
         wallpaperColorChanges(colorsRegistrar)
-            .flowOn(Dispatchers.IO)
+            .flowOn(LauncherDispatchers.io)
             .collect { generation++ }
     }
     return generation

@@ -19,11 +19,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -51,27 +51,24 @@ import kotlin.math.sqrt
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppIconWorkBadgeScreenshotTest {
-    @get:Rule
+    private val ioDispatcherRule = MainLooperIoDispatcherRule()
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ioDispatcherRule)
+        .around(composeRule)
 
     private val iconSizeDp = 96.dp
 
     @Before
-    fun warmCaches() {
+    fun seedWorkIcon() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         shadowOf(context.packageManager).addActivityIcon(
             WORK_COMPONENT,
             ColorDrawable(Color.rgb(0x1A, 0x73, 0xE8)),
         )
-        val density = context.resources.displayMetrics.density
-        val sizePx = (iconSizeDp.value * density).roundToInt()
-        // Pre-warm both shared caches at the exact pixel size the composable
-        // will request, so the icon and its badge overlay render on the first
-        // frame instead of racing an async load through the screenshot capture.
-        runBlocking {
-            AppIconLoader.load(context, workApp(), sizePx)
-            AppIconLoader.loadWorkBadge(context, Process.myUserHandle(), sizePx)
-        }
+        AppIconLoader.evictAll()
     }
 
     @Test

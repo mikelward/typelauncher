@@ -6,7 +6,6 @@ import com.mikelward.androidlog.DebugLog
 import com.mikelward.androidlog.android.DebugFileSink
 import com.mikelward.androidlog.android.LogcatSink
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -42,10 +41,12 @@ class TypeLauncherApp : Application() {
      * through, so a report the user asked for silently never arrived and the
      * post-crash prompt stayed up.
      *
-     * `SupervisorJob` so one failed job can't cancel the next; `Dispatchers.Default`
-     * because the callers hop to IO / Main themselves for the parts that need it.
+     * `SupervisorJob` so one failed job can't cancel the next;
+     * [LauncherDispatchers.defaultScopeDispatcher] resolves `Dispatchers.Default`
+     * in production while still honoring a test's dispatcher override installed
+     * after this [Application] was constructed.
      */
-    internal val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal val appScope = CoroutineScope(SupervisorJob() + LauncherDispatchers.defaultScopeDispatcher)
 
     override fun onCreate() {
         super.onCreate()
@@ -131,7 +132,7 @@ class TypeLauncherApp : Application() {
      * ahead of any write.
      */
     private fun logProcessExitReasons() {
-        appScope.launch(Dispatchers.IO) {
+        appScope.launch(LauncherDispatchers.io) {
             logRecentProcessExits(this@TypeLauncherApp)
             // Alongside them, and last: how this run found Home resolving,
             // beside the exits that explain how the previous one ended.
@@ -156,7 +157,7 @@ class TypeLauncherApp : Application() {
      * auto-initialization, without waiting for this coroutine.
      */
     private fun applyTelemetryPreference() {
-        appScope.launch(Dispatchers.IO) {
+        appScope.launch(LauncherDispatchers.io) {
             // Narrow catch, not runCatching: a blanket Throwable would swallow
             // CancellationException and break structured concurrency.
             // Through the same serialization point the Settings toggle uses,

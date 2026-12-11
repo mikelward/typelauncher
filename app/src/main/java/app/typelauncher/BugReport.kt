@@ -69,7 +69,7 @@ internal object BugReport {
         // up to a few prior-run log files, and share() normally runs in a
         // main-thread UI scope (Codex on PR #592).
         val report = try {
-            withContext(Dispatchers.IO) { payloadCollect(activity, fileSink) }
+            withContext(LauncherDispatchers.io) { payloadCollect(activity, fileSink) }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -277,7 +277,7 @@ internal object BugReport {
         // PixelCopy, off-main buffer, age-based prune, recycle). It blocks, so
         // run it off the main thread; it returns the persisted PNG, or null on
         // any failure — a text-only report, never a crash.
-        return withContext(Dispatchers.IO) {
+        return withContext(LauncherDispatchers.io) {
             val file = ReportScreenshot.capture(
                 activity,
                 File(activity.cacheDir, SCREENSHOT_DIR_NAME),

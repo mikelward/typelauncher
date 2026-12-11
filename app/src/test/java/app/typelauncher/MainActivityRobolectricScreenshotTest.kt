@@ -10,8 +10,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.view.KeyEvent as AndroidKeyEvent
@@ -61,7 +59,6 @@ import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
-import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
@@ -79,7 +76,6 @@ import kotlin.math.roundToInt
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.coroutines.CoroutineContext
-import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 
 @RunWith(RobolectricTestRunner::class)
@@ -1287,11 +1283,6 @@ class MainActivityRobolectricScreenshotTest {
             profile = workUserHandle(),
             isWorkProvider = true,
         )
-        // Pre-warm the badge at the group icon's size (36dp) so it is on
-        // screen for the capture instead of racing an async load.
-        val context = composeRule.activity
-        val badgeSizePx = (36 * context.resources.displayMetrics.density).roundToInt()
-        runBlocking { AppIconLoader.loadWorkBadge(context, workUserHandle(), badgeSizePx) }
         composeRule.activity.viewModel.showWidgetPickerForTest(listOf(personal, work))
         composeRule.waitForIdle()
 
@@ -4618,73 +4609,6 @@ class MainActivityRobolectricScreenshotTest {
                 packageManager.addResolveInfoForIntent(launcherIntent, resolveInfo)
                 packageManager.addActivityIcon(componentName, ColorDrawable(OVERFLOW_ICON_COLORS[index % OVERFLOW_ICON_COLORS.size]))
             }
-        }
-    }
-
-    /**
-     * Runs the activity's and the view model's IO work on Robolectric's main
-     * looper instead of a real background thread pool, for the length of one
-     * test.
-     *
-     * This is the only suite that launches the real [MainActivity], so it is
-     * the only one whose view model gets the production `Dispatchers.IO` — every
-     * other test constructs the view model itself and passes a dispatcher it
-     * controls. Real threads there gave a single-threaded Robolectric main
-     * looper a genuine race: a startup app query, an icon load or a widget IPC
-     * completing mid-pass, and outliving the test that started it into the next
-     * one's activity. That is what the intermittent failures in this class were
-     * — `performMeasureAndLayout called during measure layout`, `removeObserver
-     * must be called on the main thread`, and an `assertIsDisplayed()` on a tag
-     * every passing run has (`TODO.md`, "CI").
-     *
-     * A main-looper dispatcher rather than [kotlinx.coroutines.Dispatchers.Unconfined]:
-     * it keeps the asynchrony the tests are written against — `launch` still
-     * returns before its body runs, so a test can still stage work in flight —
-     * while making the body run at a point the suite already synchronizes on,
-     * since `waitForIdle` and `waitUntil` drain that looper. Unconfined would
-     * run each body inline inside its caller, which is a different ordering
-     * again and can re-enter composition.
-     *
-     * Outside `composeRule` in the chain: the activity reads the seam in
-     * `onCreate`, so the override has to be in place before it launches.
-     */
-    private class MainLooperIoDispatcherRule : TestRule {
-        lateinit var dispatcher: MainLooperIoDispatcher
-            private set
-
-        override fun apply(base: Statement, description: Description): Statement =
-            object : Statement() {
-                override fun evaluate() {
-                    val previous = LauncherDispatchers.testOverride
-                    val previousLaunch = LauncherDispatchers.launchTestOverride
-                    dispatcher = MainLooperIoDispatcher()
-                    LauncherDispatchers.testOverride = dispatcher
-                    // A tapped app's start completes inline, so a test can
-                    // assert on the launch stats and cleared query right after.
-                    LauncherDispatchers.launchTestOverride = kotlinx.coroutines.Dispatchers.Unconfined
-                    try {
-                        base.evaluate()
-                    } finally {
-                        LauncherDispatchers.testOverride = previous
-                        LauncherDispatchers.launchTestOverride = previousLaunch
-                    }
-                }
-            }
-    }
-
-    /**
-     * Posts to Robolectric's main looper and counts what it was handed, so a
-     * test can tell a seam that is wired from one that is merely present.
-     */
-    private class MainLooperIoDispatcher : CoroutineDispatcher() {
-        private val delegate = Handler(Looper.getMainLooper()).asCoroutineDispatcher()
-
-        var dispatchCount = 0
-            private set
-
-        override fun dispatch(context: CoroutineContext, block: Runnable) {
-            dispatchCount++
-            delegate.dispatch(context, block)
         }
     }
 
