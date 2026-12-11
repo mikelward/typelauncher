@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import android.os.Looper
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
@@ -320,6 +321,39 @@ class HomeResumePerformanceTest {
             shadowOf(Looper.getMainLooper()).idle()
             assertFalse(activity.isBatteryReceiverRegisteredForTest)
         } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun onTrimMemory_skipsUiHiddenAndTrimsOnBackgroundPressure() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            val nonPriorityId = "0:com.example.nonpriority/com.example.nonpriority.Main"
+            val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+            AppIconLoader.put(nonPriorityId, 48, bitmap.asImageBitmap())
+            assertTrue(AppIconLoader.cacheSnapshot().keys.any { it.id == nonPriorityId })
+
+            // UI_HIDDEN arrives right before onStop; onTrimMemory must leave
+            // trimming to onStop so persistIconSnapshot runs first and the scan
+            // does not run twice.
+            activity.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+            assertTrue(
+                "TRIM_MEMORY_UI_HIDDEN should not trim ahead of onStop",
+                AppIconLoader.cacheSnapshot().keys.any { it.id == nonPriorityId },
+            )
+
+            // Higher background pressure levels still trim immediately.
+            @Suppress("DEPRECATION")
+            activity.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+            assertFalse(
+                "TRIM_MEMORY_BACKGROUND should trim non-priority icons",
+                AppIconLoader.cacheSnapshot().keys.any { it.id == nonPriorityId },
+            )
+        } finally {
+            AppIconLoader.evictAll()
             controller.destroy()
         }
     }

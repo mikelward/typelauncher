@@ -213,6 +213,7 @@ internal fun HomeScreen(
     dockSuppressedByKeyboard: Boolean = false,
     searchPlaceholderSuffix: String = BuildConfig.SEARCH_PLACEHOLDER_SUFFIX,
     keyboardShowRequests: SharedFlow<Unit> = MutableSharedFlow(),
+    homeReturnEvents: SharedFlow<Unit> = MutableSharedFlow(),
     // "Widgets on home screen" (see `homeWidgetsActive`). Defaulted so direct
     // callers that never turn the setting on need none of them.
     appWidgetHost: AppWidgetHost? = null,
@@ -311,7 +312,9 @@ internal fun HomeScreen(
     // The app-list folder open in place, by its category's storage key. Closes
     // whenever Home is re-entered, like an open dock folder.
     var openAppFolderKey by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(state.homeReturnToken) { openAppFolderKey = null }
+    LaunchedEffect(homeReturnEvents) {
+        homeReturnEvents.collect { openAppFolderKey = null }
+    }
     // Size the dock from the short screen edge (the portrait width), so rotating
     // to landscape keeps the icons at their size instead of ballooning to fill
     // the wider row; the dock row is centered at that size (see `DockCard`),
@@ -1106,7 +1109,7 @@ internal fun HomeScreen(
                             onHideApp = onHideApp,
                             onUninstallApp = onUninstallApp,
                             onDragStateChanged = onDockDragChanged,
-                            homeReturnToken = state.homeReturnToken,
+                            homeReturnEvents = homeReturnEvents,
                             showAddButtonHint = state.shouldShowDockAddHint && strip != DockStrip.Left,
                         )
                     }
@@ -1210,7 +1213,7 @@ internal fun HomeScreen(
                             onUninstallApp = onUninstallApp,
                             onDragStateChanged = onDockDragChanged,
                             tags = DockTestTags.Work,
-                            homeReturnToken = state.homeReturnToken,
+                            homeReturnEvents = homeReturnEvents,
                             showAddButtonHint = state.shouldShowWorkDockAddHint && strip != DockStrip.Left,
                         )
                     }
@@ -2258,12 +2261,13 @@ private fun DockCard(
     onUninstallApp: (InstalledApp) -> Unit,
     onDragStateChanged: (Boolean) -> Unit = {},
     tags: DockTestTags = DockTestTags.Personal,
-    // Changes whenever the launcher returns to a fresh Home (see
-    // `LauncherUiState.homeReturnToken`); an open folder closes when it does, so
-    // launching an app and pressing Home — or any other return to Home — never
-    // carries a stale open folder back. Defaults to a constant for inert callsites
-    // (Settings preview, screenshot-only renders) that never return to Home.
-    homeReturnToken: Int = 0,
+    // Emits whenever the launcher returns to a fresh Home (see
+    // `LauncherViewModel.homeReturnEvents`); an open folder closes when it
+    // does, so launching an app and pressing Home — or any other return to
+    // Home — never carries a stale open folder back. Defaults to an inert flow
+    // for callsites (Settings preview, screenshot-only renders) that never
+    // return to Home.
+    homeReturnEvents: SharedFlow<Unit> = MutableSharedFlow(),
     // Defaults to false so inert callsites (Settings preview, future
     // screenshot-only renders) never advertise the onboarding affordance.
     // The Home callsites pass `state.shouldShowDockAddHint` /
@@ -2307,10 +2311,12 @@ private fun DockCard(
     var occupantDragExited by remember { mutableStateOf(false) }
     // The folder whose grid is open, or null. Cleared on rotation / recomposition
     // reset like the actions menu, and whenever the launcher returns to a fresh
-    // Home (see `homeReturnToken`) so leaving and re-entering Home never carries a
-    // stale open folder back.
+    // Home (see `homeReturnEvents`) so leaving and re-entering Home never
+    // carries a stale open folder back.
     var openFolderId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(homeReturnToken) { openFolderId = null }
+    LaunchedEffect(homeReturnEvents) {
+        homeReturnEvents.collect { openFolderId = null }
+    }
     val slotCenters = remember { mutableStateMapOf<DockPosition, Offset>() }
     // Occupant id list = loose docked apps + folders. Both flow through the
     // same grid machinery; `resolvedDockPositions` keys by id regardless.
