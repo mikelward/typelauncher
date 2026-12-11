@@ -7118,12 +7118,29 @@ internal class LauncherViewModel(
                     }
                     // Pinned shortcuts (web pages, PWAs without a WebAPK)
                     // join the profile's inventory so every surface — search,
-                    // dock, recents, rename — treats them like apps. A failed
-                    // read (a locked or paused profile, a binder failure)
-                    // keeps the ones the last load had for this profile,
-                    // with the profile's current paused state, rather than
-                    // dropping every page until the next reload.
-                    val read = launcherApps?.let { service -> pinnedShortcutsOrNull { queryShortcuts(service, user) } }
+                    // dock, recents, rename — treats them like apps. A paused
+                    // or locked profile always throws IllegalStateException
+                    // from LauncherApps.getShortcuts, so skip the doomed IPC
+                    // and keep the ones the last load had for this profile
+                    // (same fallback as a transient binder failure), avoiding
+                    // repeated stack-trace warnings in the bug-report log.
+                    val profileLocked = user != personalUser && userManager != null && try {
+                        !userManager.isUserUnlocked(user)
+                    } catch (exception: CancellationException) {
+                        throw exception
+                    } catch (exception: RuntimeException) {
+                        LauncherDebugLog.failure(
+                            exception,
+                            "loadInstalledApps unlock check unreadable work=%s",
+                            user != personalUser,
+                        )
+                        false
+                    }
+                    val read = if (quiet || profileLocked) {
+                        null
+                    } else {
+                        launcherApps?.let { service -> pinnedShortcutsOrNull { queryShortcuts(service, user) } }
+                    }
                     val shortcuts = if (read == null && launcherApps != null) {
                         previousShortcuts[user].orEmpty().map { entry -> entry.copy(isQuietMode = quiet) }
                     } else {

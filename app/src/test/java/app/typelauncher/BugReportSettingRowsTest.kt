@@ -17,12 +17,21 @@ class BugReportSettingRowsTest {
 
     @After
     fun tearDown() {
-        context.getSharedPreferences("dock_settings", Context.MODE_PRIVATE).edit().clear().commit()
+        listOf("dock_settings", "app_folders", PlaySortStore.PREFERENCES_NAME).forEach { name ->
+            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+        }
     }
 
     @Test
     fun rowsReflectStoredSettings() {
         val store = DockSettingsStore(context)
+        val appFolders = AppFolderStore(context)
+        val playSort = PlaySortStore(context)
+        store.isLetterStripEnabled = true
+        store.searchBarPosition = SearchBarPosition.Bottom
+        appFolders.isEnabled = true
+        appFolders.isAiSortEnabled = true
+        playSort.isAutoEnabled = true
         store.isKeyboardAutoShown = false
         store.isKeyboardFloating = true
         store.isHomeWidgetsShown = true
@@ -38,8 +47,13 @@ class BugReportSettingRowsTest {
         store.isWallpaperShown = true
         store.themeMode = ThemeMode.Dark
 
-        val rows = bugReportSettingRows(store).toMap()
+        val rows = bugReportSettingRows(store, appFolders = appFolders, playSort = playSort).toMap()
 
+        assertEquals("true", rows["Letter strip enabled"])
+        assertEquals("Bottom", rows["Search bar position"])
+        assertEquals("true", rows["App folders enabled"])
+        assertEquals("true", rows["AI sort enabled"])
+        assertEquals("true", rows["Play sort auto-enabled"])
         assertEquals("false", rows["Keyboard auto-shown"])
         assertEquals("true", rows["Keyboard floating"])
         assertEquals("true", rows["Home widgets shown"])
@@ -76,7 +90,11 @@ class BugReportSettingRowsTest {
         // display that went dark. So is the light-wake level, a number the
         // user set, for a display that woke (or didn't) when the lights changed.
         val allowed = Regex("""^(true|false|\d+px \([A-Za-z]+\)|[A-Z][A-Za-z]*|\d{2}:\d{2}|\d+ lux)$""")
-        bugReportSettingRows(DockSettingsStore(context)).forEach { (name, value) ->
+        bugReportSettingRows(
+            settings = DockSettingsStore(context),
+            appFolders = AppFolderStore(context),
+            playSort = PlaySortStore(context),
+        ).forEach { (name, value) ->
             assertTrue("$name has an unexpected value: $value", allowed.matches(value))
         }
     }
