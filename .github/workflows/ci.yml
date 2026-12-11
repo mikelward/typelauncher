@@ -146,7 +146,7 @@ concurrency:
   # `finalize` is `if: !cancelled()`, so the older one still publishes. This
   # repo publishes its `lanes` verdict from an App, so a stale verdict landing
   # last would overwrite the newer one on a required check.
-  group: ci-${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && format('main-{0}', github.sha) || github.event.pull_request.number || github.ref }}
+  group: ci-${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && 'main' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ !(github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
 
 # Explicitly empty, not omitted — each job below declares the least-privilege
@@ -219,12 +219,14 @@ jobs:
       pull-requests: read
       statuses: read
     outputs:
-      docs_only: ${{ steps.classify.outputs.docs_only }}
+      # Coalesced main pushes may have evicted earlier code commits, so never skip
+      # build/release on push to main based on only the newest commit's diff.
+      docs_only: ${{ github.event_name != 'push' && steps.classify.outputs.docs_only == 'true' }}
       # True when the run's event pushed only re-recorded screenshots onto a
       # head the `lanes` status already vouched for -- the sync-screenshots
       # commit below -- so the heavy jobs skip instead of redoing, on a head
       # that differs only by their own output, everything they just did.
-      generated_only: ${{ steps.classify.outputs.generated_only }}
+      generated_only: ${{ github.event_name != 'push' && steps.classify.outputs.generated_only == 'true' }}
       # Feeds `finalize`'s dispatch-binding check below — a PR-bound
       # dispatch's gate needs the base as it stood before the heavy jobs
       # ran, and this is the only place that moment is ever observed.
