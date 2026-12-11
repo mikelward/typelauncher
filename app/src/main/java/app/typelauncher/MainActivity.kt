@@ -41,6 +41,7 @@ import android.content.IntentFilter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import androidx.core.content.getSystemService
+import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -116,6 +117,21 @@ internal fun intentSenderLaunchException(result: ActivityResult): IntentSender.S
         ActivityResultContracts.StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION,
         IntentSender.SendIntentException::class.java,
     )
+
+/**
+ * True when an `AppWidgetHostView` is currently on screen, so a warm `onStart`
+ * must call `AppWidgetHost.startListening` synchronously rather than deferring
+ * it past Home's first frame. When false (returning to Home without Home
+ * widgets, or Agenda / Settings), deferring keeps the `AppWidgetService` IPC
+ * and offscreen `RemoteViews` updates (including work-profile widgets) off the
+ * return-to-Home critical path.
+ */
+internal fun hasVisibleWidgets(state: LauncherUiState): Boolean =
+    !state.isSettingsOpen && (
+        state.isKioskActive ||
+            state.destination is LauncherDestination.Widgets ||
+            (state.destination is LauncherDestination.Home && state.isHomeWidgetsShown)
+        )
 
 class MainActivity : ComponentActivity() {
     internal lateinit var viewModel: LauncherViewModel
@@ -394,8 +410,15 @@ class MainActivity : ComponentActivity() {
     // While set, `onStart` skips `AppWidgetHost.startListening` so the cold-
     // start AppWidgetService Binder IPC doesn't contend with the apps load and
     // the IME show. Once home-ready fires we listen immediately (if started)
-    // and on every subsequent `onStart` cycle.
+    // and on every subsequent `onStart` cycle — still deferring past the first
+    // frame on warm returns when no widget is currently on screen.
     private var deferStartListening = true
+    private var isAppWidgetHostListening = false
+    @VisibleForTesting
+    internal val isAppWidgetHostListeningForTest: Boolean
+        get() = isAppWidgetHostListening
+    private var pendingStartListeningGeneration = 0
+    private var pendingStartListeningListener: OneShotPreDrawListener? = null
 
     // The "Show wallpaper" value the current window was built for, captured in
     // `onCreate` right after `applyWallpaperWindowMode`. The preference observer
@@ -746,8 +769,10 @@ class MainActivity : ComponentActivity() {
         }
         if (deferStartListening) {
             LauncherDebugLog.event("AppWidgetHost.startListening deferred until home ready")
-        } else {
+        } else if (::viewModel.isInitialized && hasVisibleWidgets(viewModel.uiState.value)) {
             startListeningSafely()
+        } else {
+            scheduleDeferredStartListening()
         }
     }
 
@@ -993,10 +1018,37 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun cancelDeferredStartListening() {
+        pendingStartListeningGeneration++
+        pendingStartListeningListener?.removeListener()
+        pendingStartListeningListener = null
+    }
+
+    private fun scheduleDeferredStartListening() {
+        if (!::appWidgetHost.isInitialized || isAppWidgetHostListening) return
+        cancelDeferredStartListening()
+        val generation = pendingStartListeningGeneration
+        LauncherDebugLog.event("AppWidgetHost.startListening deferred past first frame")
+        // `doOnPreDraw` + `post` pushes `startListening()` (Binder IPC +
+        // offscreen RemoteViews inflation, including work-profile widgets)
+        // behind Home's first frame — the same post-first-draw boundary used
+        // for Play Core listener registration in onCreate.
+        pendingStartListeningListener = window.decorView.doOnPreDraw { decor ->
+            pendingStartListeningListener = null
+            decor.post {
+                if (generation != pendingStartListeningGeneration) return@post
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@post
+                startListeningSafely()
+            }
+        }
+    }
+
     private fun stopListeningSafely() {
-        if (!::appWidgetHost.isInitialized) return
+        cancelDeferredStartListening()
+        if (!::appWidgetHost.isInitialized || !isAppWidgetHostListening) return
         try {
             appWidgetHost.stopListening()
+            isAppWidgetHostListening = false
             LauncherDebugLog.event("AppWidgetHost.stopListening")
         } catch (exception: RuntimeException) {
             LauncherDebugLog.failure(exception, "AppWidgetHost.stopListening failed")
@@ -1004,12 +1056,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startListeningSafely() {
+        cancelDeferredStartListening()
         if (!::appWidgetHost.isInitialized) return
-        try {
-            appWidgetHost.startListening()
-            LauncherDebugLog.event("AppWidgetHost.startListening")
-        } catch (exception: RuntimeException) {
-            LauncherDebugLog.failure(exception, "AppWidgetHost.startListening failed")
+        if (!isAppWidgetHostListening) {
+            try {
+                appWidgetHost.startListening()
+                isAppWidgetHostListening = true
+                LauncherDebugLog.event("AppWidgetHost.startListening")
+            } catch (exception: RuntimeException) {
+                LauncherDebugLog.failure(exception, "AppWidgetHost.startListening failed")
+            }
         }
         // A provider that reinstalled while the launcher was stopped changed
         // with nobody listening — the providers-changed callback only reaches

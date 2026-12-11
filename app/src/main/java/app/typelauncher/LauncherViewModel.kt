@@ -2242,26 +2242,33 @@ internal class LauncherViewModel(
 
     fun refreshPermissionDrivenUi() {
         LauncherDebugLog.event("refreshPermissionDrivenUi destination=%s", _uiState.value.destination)
-        val isDefaultLauncher = app.getSystemService<RoleManager>()?.isRoleHeld(RoleManager.ROLE_HOME) ?: false
-        // Logged, not just published to the UI. When the launcher is reported
-        // missing from Home, the first thing to establish is whether the home
-        // role was actually lost or whether the launcher simply was not brought
-        // up while still holding it — two different failures that look identical
-        // to the user. The value was already being read here for the Settings
-        // button; without a log line, a bug report could not answer the
-        // question, and the answer is not recoverable after the fact. A boolean,
-        // so it carries to the Crashlytics mirror.
-        LauncherDebugLog.event("homeRoleHeld=%s", isDefaultLauncher)
-        _uiState.update { it.copy(isDefaultLauncher = isDefaultLauncher) }
-        // Pinned shortcuts are readable only while this launcher holds the
-        // home role, and no package or shortcut event marks gaining or losing
-        // it, so a change seen here reloads the list to add or drop them. The
-        // first reading only records the baseline: the cold-start load
-        // already read under it.
-        val previousHomeRoleHeld = lastHomeRoleHeld
-        lastHomeRoleHeld = isDefaultLauncher
-        if (previousHomeRoleHeld != null && previousHomeRoleHeld != isDefaultLauncher) {
-            scheduleReload("homeRoleChanged")
+        // RoleManager.isRoleHeld is a synchronous Binder IPC; run it on
+        // ioDispatcher so returning to Home never blocks onResume.
+        homeRoleCheckJob?.cancel()
+        homeRoleCheckJob = viewModelScope.launch {
+            val isDefaultLauncher = withContext(ioDispatcher) {
+                app.getSystemService<RoleManager>()?.isRoleHeld(RoleManager.ROLE_HOME) ?: false
+            }
+            // Logged, not just published to the UI. When the launcher is reported
+            // missing from Home, the first thing to establish is whether the home
+            // role was actually lost or whether the launcher simply was not brought
+            // up while still holding it — two different failures that look identical
+            // to the user. The value was already being read here for the Settings
+            // button; without a log line, a bug report could not answer the
+            // question, and the answer is not recoverable after the fact. A boolean,
+            // so it carries to the Crashlytics mirror.
+            LauncherDebugLog.event("homeRoleHeld=%s", isDefaultLauncher)
+            _uiState.update { it.copy(isDefaultLauncher = isDefaultLauncher) }
+            // Pinned shortcuts are readable only while this launcher holds the
+            // home role, and no package or shortcut event marks gaining or losing
+            // it, so a change seen here reloads the list to add or drop them. The
+            // first reading only records the baseline: the cold-start load
+            // already read under it.
+            val previousHomeRoleHeld = lastHomeRoleHeld
+            lastHomeRoleHeld = isDefaultLauncher
+            if (previousHomeRoleHeld != null && previousHomeRoleHeld != isDefaultLauncher) {
+                scheduleReload("homeRoleChanged")
+            }
         }
         if (_uiState.value.destination is LauncherDestination.Agenda) {
             refreshAgenda()
@@ -3676,6 +3683,7 @@ internal class LauncherViewModel(
     // The home-role reading [refreshPermissionDrivenUi] last saw; null until
     // the first one. Main dispatcher only.
     private var lastHomeRoleHeld: Boolean? = null
+    private var homeRoleCheckJob: Job? = null
 
     /** See [PinnedShortcutReveals]. */
     private fun revealPinnedShortcut(entryId: String) {
@@ -5105,7 +5113,12 @@ internal class LauncherViewModel(
         appFolderStore.isOfferAnswered = true
         _uiState.update { it.copy(isAppFoldersEnabled = isEnabled, isAppFoldersOfferPending = false) }
         refreshFolderSearch()
-        if (isEnabled) maybeStartAiSort() else stopAiSort()
+        if (isEnabled) {
+            maybeStartAiSort()
+        } else {
+            stopAiSort()
+            refreshPlaySort()
+        }
         logState("setAppFoldersEnabled=%s", isEnabled)
     }
 
@@ -5164,7 +5177,9 @@ internal class LauncherViewModel(
         launcherForeground = isForeground
         if (isForeground) {
             aiSortPausedUntilReturn = false
-            maybeStartAiSort()
+            // Returning to Home does not change installed apps or folders;
+            // only AI sorting needs to resume.
+            maybeStartAiSort(refreshPlay = false)
         } else {
             stopAiSort()
         }
@@ -5208,44 +5223,80 @@ internal class LauncherViewModel(
     private fun refreshPlaySort() {
         if (!isPlayCatalogRead) return
         playCandidatesJob?.cancel()
+        if (!_uiState.value.isAppFoldersEnabled) {
+            _uiState.update { now ->
+                if (!now.playSort.showOffer && now.playSort.candidates.isEmpty() && now.guessCheck.isEmpty()) {
+                    now
+                } else {
+                    now.copy(
+                        playSort = now.playSort.copy(candidates = emptyList(), showOffer = false),
+                        guessCheck = emptyList(),
+                    )
+                }
+            }
+            return
+        }
         playCandidatesJob = viewModelScope.launch {
+            // Snapshot main-thread state up front, then run the full-inventory
+            // classification, installer IPCs, and guess-check scan on
+            // ioDispatcher so none of it blocks a resume or frame.
             val folders = appFolderStore.folders
-            val activeKeys = folders.mapTo(HashSet()) { it.key }
             val filings = appFolderStore.assignments
             val known = playCategories()
             val pending = playSortStore.pending.toSet()
             val state = _uiState.value
             val aiFilings = if (state.isAiSortEnabled) appFolderStore.aiAssignments else emptyMap()
-            val other = AppCategory.Other.storageKey
-            val apps = visibleInstalledApps()
-                .filter { app ->
-                    // A pinned website carries its browser's package, which
-                    // says nothing about the site (see knownCategory).
-                    !app.isWorkApp &&
-                        !app.isShortcut &&
-                        !filings.containsKey(app.id) &&
-                        effectiveFolderKey(app, activeKeys, filings, aiFilings, known) == other &&
-                        app.packageName !in known &&
-                        app.packageName !in pending &&
-                        app.packageName != this@LauncherViewModel.app.packageName
-                }
-                .distinctBy { app -> app.packageName }
-                .sortedBy { app -> app.displayName.lowercase() }
-            val candidates = withContext(ioDispatcher) {
-                apps.map { app ->
+            val visibleApps = visibleInstalledApps()
+            val dismissedSnapshot = playSortStore.dismissed
+            val offeredGuesses = appFolderStore.guessesOffered
+            val ownPackageName = this@LauncherViewModel.app.packageName
+            val (candidates, guesses) = withContext(ioDispatcher) {
+                val activeKeys = folders.mapTo(HashSet()) { it.key }
+                val other = AppCategory.Other.storageKey
+                val apps = visibleApps
+                    .filter { app ->
+                        // A pinned website carries its browser's package, which
+                        // says nothing about the site (see knownCategory).
+                        !app.isWorkApp &&
+                            !app.isShortcut &&
+                            !filings.containsKey(app.id) &&
+                            effectiveFolderKey(app, activeKeys, filings, aiFilings, known) == other &&
+                            app.packageName !in known &&
+                            app.packageName !in pending &&
+                            app.packageName != ownPackageName
+                    }
+                    .distinctBy { app -> app.packageName }
+                    .sortedBy { app -> app.displayName.lowercase() }
+                val playCandidates = apps.map { app ->
                     val installer = installers.getOrPut(app.packageName) { installerOf(app.packageName).orEmpty() }
                     PlaySortCandidate(
                         app,
                         fromPlay = installer == GOOGLE_PLAY_INSTALLER,
-                        declined = app.packageName in playSortStore.dismissed,
+                        declined = app.packageName in dismissedSnapshot,
                     )
                 }
+                val guessList = computeGuessCheck(
+                    visibleApps = visibleApps,
+                    activeKeys = activeKeys,
+                    filings = filings,
+                    aiFilings = aiFilings,
+                    playCategories = known,
+                    playCandidates = playCandidates,
+                    playPending = pending,
+                    offered = offeredGuesses,
+                    ownPackageName = ownPackageName,
+                )
+                playCandidates to guessList
             }
             val offered = candidates.filter { it.fromPlay }.map { it.app.packageName }
             // Apps the user unticked, or said "Not now" to, are never looked up
             // on their own, even with "Sort new apps using Google Play" on.
             val dismissed = playSortStore.dismissed
             val newApps = offered.filter { it !in dismissed }
+            // Re-read retired guesses on Main after the background scan so a
+            // "Not now" / "Check" tap that landed mid-scan is never overwritten.
+            val liveOfferedGuesses = appFolderStore.guessesOffered
+            val liveGuesses = guesses.filter { it.id !in liveOfferedGuesses }
             // After "Sort again", the offer lists everything, unticked apps
             // still unticked, until the user answers it.
             val reoffer = playSortReoffer && offered.isNotEmpty()
@@ -5263,10 +5314,10 @@ internal class LauncherViewModel(
                             (newApps.isNotEmpty() || reoffer) &&
                             now.playSort.phase != PlaySortPhase.Sorting,
                     ),
+                    guessCheck = if (now.isAppFoldersEnabled && !aiBusy) liveGuesses else emptyList(),
                 )
             }
             if (auto) startPlaySort(newApps, silent = true)
-            refreshGuessCheck(activeKeys, filings, aiFilings, known, candidates, pending)
         }
     }
 
@@ -5276,20 +5327,22 @@ internal class LauncherViewModel(
      * hasn't offered yet. Offered once on-device sorting is done, after
      * Google Play's offer.
      */
-    private fun refreshGuessCheck(
+    private fun computeGuessCheck(
+        visibleApps: List<InstalledApp>,
         activeKeys: Set<String>,
         filings: Map<String, String?>,
         aiFilings: Map<String, String>,
         playCategories: Map<String, String>,
         playCandidates: List<PlaySortCandidate>,
         playPending: Set<String>,
-    ) {
-        val offered = appFolderStore.guessesOffered
+        offered: Set<String>,
+        ownPackageName: String,
+    ): List<InstalledApp> {
         // Google Play's offer covers the apps in Other it can look up.
         val lookedUpLater = playCandidates.filter { it.fromPlay }.mapTo(HashSet()) { it.app.id }
-        val guesses = visibleInstalledApps()
+        return visibleApps
             .filter { app ->
-                if (app.id in offered || app.packageName == this@LauncherViewModel.app.packageName) return@filter false
+                if (app.id in offered || app.packageName == ownPackageName) return@filter false
                 val source = folderSource(app, activeKeys, filings, aiFilings, playCategories)
                 // Also what nothing could place and Google Play can't look up:
                 // pinned websites, WebAPKs, apps from elsewhere, and apps
@@ -5305,11 +5358,6 @@ internal class LauncherViewModel(
             }
             .distinctBy { app -> app.id }
             .sortedBy { app -> app.displayName.lowercase() }
-        _uiState.update { now ->
-            val aiBusy = now.isAiSortEnabled && now.isAiSortSupported &&
-                now.aiSort.phase in setOf(AiSortPhase.Idle, AiSortPhase.Downloading, AiSortPhase.Sorting)
-            now.copy(guessCheck = if (now.isAppFoldersEnabled && !aiBusy) guesses else emptyList())
-        }
     }
 
     /** "Not now" on "Check guessed folders": it isn't offered again for these apps. */
@@ -5519,21 +5567,25 @@ internal class LauncherViewModel(
     // Home, or by the user turning sorting on or asking to re-sort.
     private var aiSortPausedUntilReturn = false
     private var aiSortJob: Job? = null
+    // Incremented on Main whenever maybeStartAiSort sees a potential change to
+    // apps, folders, or filings, so runAiSort retries before accepting an empty
+    // aiSortWork() snapshot that overlapped with an inventory refresh.
+    private var aiSortCheckGeneration = 0
 
     // Answers each app was left out of this session (see AI_SORT_MAX_MISSES).
     private val aiSortMisses = HashMap<String, Int>()
     private var aiModel: AppCategoryModel? = null
 
     /** Starts sorting if it's wanted, possible now, and not already running. */
-    private fun maybeStartAiSort() {
+    private fun maybeStartAiSort(refreshPlay: Boolean = true) {
+        aiSortCheckGeneration++
         // Called whenever the apps or folders change, which is also when the
-        // Google Play offer needs working out again.
-        refreshPlaySort()
+        // Google Play offer needs working out again. Returning to foreground
+        // only resumes AI sorting and skips the Play-sort rescan.
+        if (refreshPlay) refreshPlaySort()
         val state = _uiState.value
         if (!state.isAppFoldersEnabled || !state.isAiSortEnabled || !state.isAiSortSupported) return
         if (!launcherForeground || aiSortPausedUntilReturn || aiSortJob?.isActive == true) return
-        // Nothing new to sort: don't touch the model at all.
-        if (state.aiSort.phase == AiSortPhase.Done && aiSortWork().pending.isEmpty()) return
         aiSortJob = viewModelScope.launch { runAiSort() }
     }
 
@@ -5548,29 +5600,33 @@ internal class LauncherViewModel(
     // Every app the user hasn't filed, manifest category or not: manifests are
     // often wrong (a broker declaring "productivity"), so with AI sorting on
     // the AI decides. Visible apps only, so a hidden or paused app isn't asked
-    // about.
-    private fun aiSortWork(): AiSortWork {
+    // about. Snapshots main-thread state up front and evaluates the rules on
+    // ioDispatcher so resuming Home never scans the full inventory on Main.
+    private suspend fun aiSortWork(): AiSortWork {
         val filings = appFolderStore.assignments
         val sorted = appFolderStore.aiAssignments
-        // A well-known app goes where its rule says, unless that folder was
-        // deleted; then the AI finds it a home like any other. With folders
-        // of the user's own, every app is asked about, since the AI's pick of
-        // one of those beats the rule.
         val folders = appFolderStore.folders
-        val activeKeys = folders.mapTo(HashSet()) { it.key }
-        val hasUsersFolders = folders.any { it.category == null }
-        val candidates = visibleInstalledApps()
-            .filter { app ->
-                !filings.containsKey(app.id) &&
-                    (hasUsersFolders || app.ruledCategory()?.storageKey !in activeKeys)
-            }
-            .distinctBy { app -> app.id }
-        val pending = candidates
-            .filter { app -> app.id !in sorted }
-            .map { app ->
-                AiSortInput(app.id, app.name, app.packageName, app.suggestedCategory())
-            }
-        return AiSortWork(total = candidates.size, pending = pending)
+        val visibleApps = visibleInstalledApps()
+        return withContext(ioDispatcher) {
+            // A well-known app goes where its rule says, unless that folder was
+            // deleted; then the AI finds it a home like any other. With folders
+            // of the user's own, every app is asked about, since the AI's pick of
+            // one of those beats the rule.
+            val activeKeys = folders.mapTo(HashSet()) { it.key }
+            val hasUsersFolders = folders.any { it.category == null }
+            val candidates = visibleApps
+                .filter { app ->
+                    !filings.containsKey(app.id) &&
+                        (hasUsersFolders || app.ruledCategory()?.storageKey !in activeKeys)
+                }
+                .distinctBy { app -> app.id }
+            val pending = candidates
+                .filter { app -> app.id !in sorted }
+                .map { app ->
+                    AiSortInput(app.id, app.name, app.packageName, app.suggestedCategory())
+                }
+            AiSortWork(total = candidates.size, pending = pending)
+        }
     }
 
     private fun publishAiSort(phase: AiSortPhase, work: AiSortWork? = null) {
@@ -5593,6 +5649,16 @@ internal class LauncherViewModel(
      * AICore hasn't yet. Logs counts only: app names never reach the log.
      */
     private suspend fun runAiSort() {
+        // Nothing new to sort after a finished run: don't touch the model at
+        // all. Recheck if an inventory/folder refresh arrived while aiSortWork
+        // was suspended on ioDispatcher.
+        if (_uiState.value.aiSort.phase == AiSortPhase.Done) {
+            while (true) {
+                val generation = aiSortCheckGeneration
+                if (aiSortWork().pending.isNotEmpty()) break
+                if (generation == aiSortCheckGeneration) return
+            }
+        }
         LauncherDebugLog.event("aiSort started")
         val model = aiModel ?: aiModelFactory().also { aiModel = it }
         try {
@@ -5612,8 +5678,10 @@ internal class LauncherViewModel(
             }
             var busyRetries = 0
             while (true) {
+                val generation = aiSortCheckGeneration
                 val work = aiSortWork()
                 if (work.pending.isEmpty()) {
+                    if (generation != aiSortCheckGeneration) continue
                     publishAiSort(AiSortPhase.Done, work)
                     LauncherDebugLog.event("aiSort done total=%s", work.total)
                     return
