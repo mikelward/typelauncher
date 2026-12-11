@@ -213,7 +213,11 @@ internal object BugReport {
             dockIconSizeDp = dockSettings.dockIconSizeDp,
             appListSortOrder = dockSettings.appListSortOrder,
             isAgendaEnabled = dockSettings.isAgendaEnabled,
-            otherSettings = bugReportSettingRows(dockSettings),
+            otherSettings = bugReportSettingRows(
+                settings = dockSettings,
+                appFolders = AppFolderStore(context),
+                playSort = PlaySortStore(context),
+            ),
             dockedAppIds = dockedApps,
             widgetPages = widgetStore.widgetPages,
             homeWidgetIds = widgetStore.homeWidgetIds,
@@ -332,36 +336,49 @@ internal fun Context.findActivity(): Activity? {
  * numbers only — the same privacy floor as [launcherTelemetryKeys]. Reads
  * SharedPreferences, so call it off the main thread.
  */
-internal fun bugReportSettingRows(settings: DockSettingsStore): List<Pair<String, String>> {
+internal fun bugReportSettingRows(
+    settings: DockSettingsStore,
+    appFolders: AppFolderStore? = null,
+    playSort: PlaySortStore? = null,
+): List<Pair<String, String>> {
     val reservation = settings.keyboardReservation
-    return listOf(
-        "Work dock enabled" to settings.isWorkDockEnabled.toString(),
-        "Dock layout" to settings.dockLayout.name,
-        "Landscape dock position" to settings.landscapeDockPosition.name,
-        "Keyboard auto-shown" to settings.isKeyboardAutoShown.toString(),
-        "Keyboard floating" to settings.isKeyboardFloating.toString(),
-        "Keyboard reservation" to "${reservation.bottomPx}px (${reservation.source.name})",
-        "Wallpaper shown" to settings.isWallpaperShown.toString(),
-        "Home widgets shown" to settings.isHomeWidgetsShown.toString(),
-        "Kiosk mode" to settings.isKioskMode.toString(),
-        "Kiosk lock" to settings.isKioskLock.toString(),
-        "Kiosk dim when idle" to settings.isKioskDimWhenIdle.toString(),
-        "Kiosk blank at night" to settings.isKioskBlankAtNight.toString(),
-        "Kiosk blank from" to kioskClockTime(settings.kioskBlankStartMinutes),
-        "Kiosk blank until" to kioskClockTime(settings.kioskBlankEndMinutes),
-        "Kiosk blank when idle" to settings.isKioskBlankWhenIdle.toString(),
-        "Kiosk wake on light" to settings.isKioskWakeOnLight.toString(),
-        "Kiosk light wake level" to "${settings.kioskLightWakeLux.roundToInt()} lux",
-        "Contact search enabled" to settings.isContactSearchEnabled.toString(),
-        "Calendar search enabled" to settings.isCalendarSearchEnabled.toString(),
-        "Call method" to settings.callMethod.name,
-        "Theme" to settings.themeMode.name,
-        "Icon shape" to settings.iconShape.name,
-        "Icon theme" to settings.iconTheme.name,
+    return buildList {
+        add("Work dock enabled" to settings.isWorkDockEnabled.toString())
+        add("Dock layout" to settings.dockLayout.name)
+        add("Landscape dock position" to settings.landscapeDockPosition.name)
+        add("Letter strip enabled" to settings.isLetterStripEnabled.toString())
+        add("Search bar position" to settings.searchBarPosition.name)
+        if (appFolders != null) {
+            add("App folders enabled" to appFolders.isEnabled.toString())
+            add("AI sort enabled" to appFolders.isAiSortEnabled.toString())
+        }
+        if (playSort != null) {
+            add("Play sort auto-enabled" to playSort.isAutoEnabled.toString())
+        }
+        add("Keyboard auto-shown" to settings.isKeyboardAutoShown.toString())
+        add("Keyboard floating" to settings.isKeyboardFloating.toString())
+        add("Keyboard reservation" to "${reservation.bottomPx}px (${reservation.source.name})")
+        add("Wallpaper shown" to settings.isWallpaperShown.toString())
+        add("Home widgets shown" to settings.isHomeWidgetsShown.toString())
+        add("Kiosk mode" to settings.isKioskMode.toString())
+        add("Kiosk lock" to settings.isKioskLock.toString())
+        add("Kiosk dim when idle" to settings.isKioskDimWhenIdle.toString())
+        add("Kiosk blank at night" to settings.isKioskBlankAtNight.toString())
+        add("Kiosk blank from" to kioskClockTime(settings.kioskBlankStartMinutes))
+        add("Kiosk blank until" to kioskClockTime(settings.kioskBlankEndMinutes))
+        add("Kiosk blank when idle" to settings.isKioskBlankWhenIdle.toString())
+        add("Kiosk wake on light" to settings.isKioskWakeOnLight.toString())
+        add("Kiosk light wake level" to "${settings.kioskLightWakeLux.roundToInt()} lux")
+        add("Contact search enabled" to settings.isContactSearchEnabled.toString())
+        add("Calendar search enabled" to settings.isCalendarSearchEnabled.toString())
+        add("Call method" to settings.callMethod.name)
+        add("Theme" to settings.themeMode.name)
+        add("Icon shape" to settings.iconShape.name)
+        add("Icon theme" to settings.iconTheme.name)
         // The effective choice, consent gate included — the raw flag can read
         // true on an install that never answered the consent question.
-        "Analytics enabled" to (StoredTelemetryPreferences(settings).isEnabled()?.toString() ?: "unreadable"),
-    )
+        add("Analytics enabled" to (StoredTelemetryPreferences(settings).isEnabled()?.toString() ?: "unreadable"))
+    }
 }
 
 internal fun buildBugReportPayload(

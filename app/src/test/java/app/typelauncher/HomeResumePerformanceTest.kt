@@ -295,6 +295,35 @@ class HomeResumePerformanceTest {
         }
     }
 
+    @Test
+    fun batteryReceiver_isOnlyRegisteredWhileKioskModeIsEnabled() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(
+                "ordinary Home starts should not register the kiosk battery receiver",
+                activity.isBatteryReceiverRegisteredForTest,
+            )
+
+            activity.viewModel.setKioskMode(true)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(activity.isBatteryReceiverRegisteredForTest)
+
+            controller.pause().stop()
+            assertFalse(activity.isBatteryReceiverRegisteredForTest)
+
+            controller.restart().start()
+            assertTrue(activity.isBatteryReceiverRegisteredForTest)
+
+            activity.viewModel.setKioskMode(false)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(activity.isBatteryReceiverRegisteredForTest)
+        } finally {
+            controller.destroy()
+        }
+    }
+
     private fun drainAll(io: QueuedDispatcher) {
         repeat(8) {
             io.drain()

@@ -428,10 +428,11 @@ class MainActivity : ComponentActivity() {
     // `observeWallpaperShownPreference`.
     private var appliedWallpaperShown = false
 
-    // Power-connected state for kiosk mode's screen-on hold. Fed by the sticky
-    // battery broadcast while the activity is started (see onStart / onStop);
-    // false while stopped, which is fine — the hold only matters on screen.
+    // Power-connected state for kiosk mode's screen-on hold. Registered only
+    // while the activity is started and kiosk mode is enabled, so ordinary
+    // Home returns skip the ACTION_BATTERY_CHANGED register/unregister IPCs.
     private val isPluggedInFlow = MutableStateFlow(false)
+    private var batteryReceiverRegistered = false
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             isPluggedInFlow.value = isPluggedIn(intent)
@@ -751,16 +752,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         LauncherDebugLog.activityCallback(this, "MainActivity.onStart")
-        // The battery broadcast is sticky, so registering returns the current
-        // status at once and the screen-on hold is right from the first frame.
-        isPluggedInFlow.value = isPluggedIn(
-            ContextCompat.registerReceiver(
-                this,
-                batteryReceiver,
-                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            ),
-        )
+        // Register the sticky battery receiver only while kiosk mode is on so
+        // ordinary Home returns don't pay register/unregister IPCs.
+        syncBatteryReceiverRegistration(isStarted = true)
         // Cancels a background trim that was deferred while the app inventory
         // loaded: the launcher is on screen again, so the cache is back to doing
         // the job its foreground budget is sized for.
@@ -939,8 +933,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        unregisterReceiver(batteryReceiver)
-        isPluggedInFlow.value = false
+        unregisterBatteryReceiver()
         LauncherDebugLog.activityCallback(this, "MainActivity.onStop")
         stopListeningSafely()
         // Withdraw the keyboard request on the way out. Leaving in the middle
@@ -999,6 +992,7 @@ class MainActivity : ComponentActivity() {
             unregisterReceiver(screenOffReceiver)
             screenOffReceiverRegistered = false
         }
+        unregisterBatteryReceiver()
         // onStop normally already stopped listening, but make sure we never leak the
         // host's IPC binding if we get here without an onStop (e.g. process killed in
         // foreground and then re-attached). stopListening is idempotent.
@@ -1157,12 +1151,51 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    @VisibleForTesting
+    internal val isBatteryReceiverRegisteredForTest: Boolean
+        get() = batteryReceiverRegistered
+
+    private fun syncBatteryReceiverRegistration(isStarted: Boolean) {
+        val wantRegistered = isStarted && ::viewModel.isInitialized && viewModel.uiState.value.isKioskMode
+        if (wantRegistered && !batteryReceiverRegistered) {
+            isPluggedInFlow.value = isPluggedIn(
+                ContextCompat.registerReceiver(
+                    this,
+                    batteryReceiver,
+                    IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                ),
+            )
+            batteryReceiverRegistered = true
+        } else if (!wantRegistered) {
+            unregisterBatteryReceiver()
+        }
+    }
+
+    private fun unregisterBatteryReceiver() {
+        if (batteryReceiverRegistered) {
+            unregisterReceiver(batteryReceiver)
+            batteryReceiverRegistered = false
+        }
+        isPluggedInFlow.value = false
+    }
+
     /**
      * Holds the screen on while the kiosk display, or the Home it stepped out
      * to, shows and the device is connected to power, and lets the normal
      * screen timeout back the moment either stops being true.
      */
     private fun observeKioskKeepScreenOn() {
+        lifecycleScope.launch {
+            viewModel.uiState
+                .map { it.isKioskMode }
+                .distinctUntilChanged()
+                .collect {
+                    syncBatteryReceiverRegistration(
+                        isStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                    )
+                }
+        }
         lifecycleScope.launch {
             combine(viewModel.uiState.map { it.isKioskOnScreen }, isPluggedInFlow, ::kioskKeepsScreenOn)
                 .distinctUntilChanged()
