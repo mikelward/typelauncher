@@ -589,17 +589,10 @@
       - Not planned for now: allowing fullscreen keyboard mode (needs a View
         text field; hides live results), or a launcher-drawn keyboard.
 
-- [ ] **The work dock sometimes appears about a second late, then pops in.**
-      Reported from a device (2026-10-17); when it happens is not yet known
-      (right after unpausing the work profile, or on returning Home with it
-      already on). The dock renders only while `isWorkProfileActive`, which
-      needs a non-quiet work app in `installedApps`, and only a live
-      `loadInstalledApps` can supply one: `AppMetadataStore` saves personal
-      apps only and never `isQuietMode`, so the cached prefill cannot show
-      the work dock. A cold start (or return after process death) therefore
-      waits for the initial full load, and an unpause waits for the
-      `MANAGED_PROFILE_AVAILABLE` reload. Capture a bug report at the moment
-      it happens to tell the two apart before changing either.
+- [x] **The work dock sometimes appears about a second late, then pops in.**
+      `AppMetadataStore` now caches work-profile apps by `UserManager` serial
+      with live `isQuietModeEnabled` checks, and `managedProfileReceiver`
+      updates work-app quiet mode on the next frame ahead of the async reload.
 
 - [ ] **The icon-size retirement re-check is still not atomic with the eviction.**
       `onRenderedIconSizes` re-reads the live size tuple inside the dispatcher hop

@@ -119,6 +119,125 @@ class AppMetadataStoreTest {
         assertEquals(listOf("New"), loaded.map { it.name })
     }
 
+    @Test
+    fun roundTripsWorkProfileAppWithSerialQuietModeAndLabels() {
+        val workUser = workUserHandle(10)
+        val app = workApp(name = "Calendar", packageName = "app.calendar", user = workUser)
+            .copy(
+                isQuietMode = false,
+                displayBase = "Work Calendar",
+                unprefixedName = "Calendar",
+            )
+        AppMetadataStore(
+            context,
+            serialForUser = { if (it == workUser) 42L else -1L },
+        ).save(listOf(app))
+
+        // Synchronous `load()` must skip work-profile entries without touching UserManager.
+        val reader = AppMetadataStore(
+            context,
+            userForSerial = { error("load() must not call userForSerial on the main thread") },
+            isQuietMode = { error("load() must not call isQuietMode on the main thread") },
+        )
+        assertEquals(emptyList<InstalledApp>(), reader.load())
+        assertTrue(reader.hasCachedWorkApps)
+
+        val loaded = AppMetadataStore(
+            context,
+            userForSerial = { if (it == 42L) workUser else null },
+            isQuietMode = { false },
+        ).loadWorkApps()
+        assertEquals(1, loaded.size)
+        val restored = loaded.single()
+        assertEquals(workUser, restored.user)
+        assertEquals(app.id, restored.id)
+        assertTrue(restored.isWorkApp)
+        assertEquals(false, restored.isQuietMode)
+        assertEquals("Work Calendar", restored.displayBase)
+        assertEquals("Calendar", restored.unprefixedName)
+    }
+
+    @Test
+    fun liveQuietModeOverridesCachedQuietModeOnLoad() {
+        val workUser = workUserHandle(10)
+        val app = workApp(name = "Mail", packageName = "app.mail", user = workUser)
+            .copy(isQuietMode = false)
+        AppMetadataStore(
+            context,
+            serialForUser = { if (it == workUser) 42L else -1L },
+        ).save(listOf(app))
+
+        val loaded = AppMetadataStore(
+            context,
+            userForSerial = { if (it == 42L) workUser else null },
+            isQuietMode = { true },
+        ).loadWorkApps()
+        assertTrue(loaded.single().isQuietMode)
+    }
+
+    @Test
+    fun treatsWorkAppAsQuietWhenLiveQueryUnavailable() {
+        val workUser = workUserHandle(10)
+        val app = workApp(name = "Mail", packageName = "app.mail", user = workUser)
+            .copy(isQuietMode = false)
+        AppMetadataStore(
+            context,
+            serialForUser = { if (it == workUser) 42L else -1L },
+        ).save(listOf(app))
+
+        val loaded = AppMetadataStore(
+            context,
+            userForSerial = { if (it == 42L) workUser else null },
+            isQuietMode = { null },
+        ).loadWorkApps()
+        assertTrue(loaded.single().isQuietMode)
+    }
+
+    @Test
+    fun dropsWorkProfileAppWhenProfileNoLongerExists() {
+        val workUser = workUserHandle(10)
+        val personal = personalApp(name = "Browser", packageName = "app.browser")
+        val work = workApp(name = "Mail", packageName = "app.mail", user = workUser)
+        AppMetadataStore(
+            context,
+            serialForUser = { if (it == workUser) 42L else -1L },
+        ).save(listOf(personal, work))
+
+        val store = AppMetadataStore(
+            context,
+            userForSerial = { null },
+            isQuietMode = { false },
+        )
+        assertEquals(listOf("Browser"), store.load().map { it.name })
+        assertEquals(emptyList<InstalledApp>(), store.loadWorkApps())
+    }
+
+    @Test
+    fun skipsWorkAppWhenSerialUnavailableOnSave() {
+        val workUser = workUserHandle(10)
+        val personal = personalApp(name = "Browser", packageName = "app.browser")
+        val work = workApp(name = "Mail", packageName = "app.mail", user = workUser)
+        AppMetadataStore(
+            context,
+            serialForUser = { -1L },
+        ).save(listOf(personal, work))
+
+        val store = AppMetadataStore(context)
+        assertEquals(listOf("Browser"), store.load().map { it.name })
+        assertEquals(emptyList<InstalledApp>(), store.loadWorkApps())
+    }
+
+    private fun workUserHandle(userId: Int): android.os.UserHandle {
+        val parcel = android.os.Parcel.obtain()
+        return try {
+            parcel.writeInt(userId)
+            parcel.setDataPosition(0)
+            android.os.UserHandle.CREATOR.createFromParcel(parcel)
+        } finally {
+            parcel.recycle()
+        }
+    }
+
     private fun personalApp(name: String, packageName: String): InstalledApp {
         val component = ComponentName(packageName, "$packageName.LaunchActivity")
         return InstalledApp(
@@ -129,6 +248,19 @@ class AppMetadataStoreTest {
             isWorkApp = false,
             launchWithLauncherApps = true,
             iconCacheToken = "1234",
+        )
+    }
+
+    private fun workApp(name: String, packageName: String, user: android.os.UserHandle): InstalledApp {
+        val component = ComponentName(packageName, "$packageName.LaunchActivity")
+        return InstalledApp(
+            name = name,
+            packageName = packageName,
+            launchIntent = Intent.makeMainActivity(component),
+            user = user,
+            isWorkApp = true,
+            launchWithLauncherApps = true,
+            iconCacheToken = "5678",
         )
     }
 }

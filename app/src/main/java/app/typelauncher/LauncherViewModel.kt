@@ -283,6 +283,10 @@ internal class LauncherViewModel(
     // persisted icons and regress the next cold-start first frame. Read and
     // written from the Main dispatcher only.
     private var iconSnapshotRestoreComplete = false
+    // Flips `true` once the initial `loadInstalledApps()` coroutine publishes
+    // on Main, so the parallel `loadWorkApps()` cache restore cannot overwrite
+    // the live list if `LauncherApps` happens to finish first.
+    private var initialLoadPublished = false
     private val cachedMetadata: List<InstalledApp> = appMetadataStore.load()
     // Cached so register/unregister go through the same `LauncherApps`
     // instance and we never silently miss the unregister because the service
@@ -415,6 +419,33 @@ internal class LauncherViewModel(
     private val managedProfileReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
+            // Immediately reflect the profile's new paused/active state on the
+            // already-loaded work apps so the work dock appears or hides on the
+            // very next frame instead of waiting ~1 s for the full reload.
+            val newQuietMode = when (action) {
+                Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE -> true
+                Intent.ACTION_MANAGED_PROFILE_AVAILABLE,
+                Intent.ACTION_MANAGED_PROFILE_UNLOCKED,
+                -> false
+                else -> null
+            }
+            if (newQuietMode != null && installedApps.any { it.isWorkApp }) {
+                val targetUser = intent.getParcelableExtra(Intent.EXTRA_USER, UserHandle::class.java)
+                var changed = false
+                val updated = installedApps.map { app ->
+                    val matches = app.isWorkApp && (targetUser == null || app.user == targetUser)
+                    if (matches && app.isQuietMode != newQuietMode) {
+                        changed = true
+                        app.copy(isQuietMode = newQuietMode)
+                    } else {
+                        app
+                    }
+                }
+                if (changed) {
+                    installedApps = updated
+                    refreshLists()
+                }
+            }
             scheduleReload("managedProfile", safe(action))
             // When the profile becomes available again — resumed from quiet mode
             // (AVAILABLE) or unlocked with its credential (UNLOCKED) — the
@@ -797,6 +828,31 @@ internal class LauncherViewModel(
             }
             LauncherDebugLog.event("LauncherViewModel rendered cached metadata count=%s", cachedMetadata.size)
         }
+        if (appMetadataStore.hasCachedWorkApps) {
+            viewModelScope.launch {
+                val cachedWorkApps = withContext(ioDispatcher) {
+                    androidTrace("launcher.work_metadata_restore") {
+                        appMetadataStore.loadWorkApps()
+                    }
+                }
+                if (!initialLoadPublished && cachedWorkApps.isNotEmpty()) {
+                    val existingIds = installedApps.mapTo(HashSet(installedApps.size)) { it.id }
+                    val newWorkApps = cachedWorkApps
+                        .filter { it.id !in existingIds }
+                        .applyRenameOverrides()
+                        .applyIconOverrides()
+                        .applyDynamicCalendarToken()
+                    if (newWorkApps.isNotEmpty()) {
+                        installedApps = installedApps + newWorkApps
+                        refreshLists()
+                        LauncherDebugLog.event(
+                            "LauncherViewModel rendered cached work metadata count=%s",
+                            newWorkApps.size,
+                        )
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             val initialLoadTrace = LauncherTelemetry.startTrace("launcher_initial_load")
             val loadResult = withContext(ioDispatcher) {
@@ -843,6 +899,7 @@ internal class LauncherViewModel(
             }
             initialLoadTrace.incrementMetric("app_count", loadedApps.size.toLong())
             initialLoadTrace.stop()
+            initialLoadPublished = true
             installedApps = loadedApps
             refreshAppShortcuts()
             // Set with the list it came from, and before anything reads it:
@@ -915,11 +972,10 @@ internal class LauncherViewModel(
             if (!loadResult.isDegraded) {
                 isAppInventoryComplete = true
             }
-            // Never written from a degraded read. The snapshot keeps
-            // personal-profile apps only, so a read that lost the personal
-            // profile would rewrite it as empty and carry this failure into
-            // the next launch — the one place the launcher could still
-            // recover from.
+            // Never written from a degraded read: a read that lost a profile
+            // would rewrite the metadata snapshot without it and carry this
+            // failure into the next launch — the one place the launcher could
+            // still recover from.
             if (!loadResult.isDegraded) {
                 persistAppMetadata(loadedApps)
             }
@@ -2303,17 +2359,18 @@ internal class LauncherViewModel(
      */
     fun persistIconSnapshot() {
         if (!isAppInventoryComplete) {
-            // Not just "is the list empty": the metadata prefill populates
-            // `installedApps` from `AppMetadataStore` before the fresh load runs,
-            // and that store deliberately holds personal-profile apps only. So a
-            // non-empty list here can still be missing every work app, and the
-            // priority set derived from it would omit them -- pruning their
-            // restored icons off disk on the way past. An incomplete load means
-            // "we don't know what's installed", not "nothing is worth keeping".
-            // A degraded load counts as incomplete for the same reason: it
-            // publishes a list that is missing whatever profile failed to
-            // enumerate, so pruning against it would drop that profile's
-            // icons on a failure the launcher is still recovering from.
+            // Not just "is the list empty": the synchronous metadata prefill
+            // populates `installedApps` with personal-profile apps first while
+            // cached work apps and the fresh `LauncherApps` load run on IO. So a
+            // non-empty list here can still be missing work apps (or newly
+            // installed apps), and the priority set derived from it would omit
+            // them -- pruning their restored icons off disk on the way past. An
+            // incomplete load means "we don't know what's installed", not
+            // "nothing is worth keeping". A degraded load counts as incomplete
+            // for the same reason: it publishes a list that is missing whatever
+            // profile failed to enumerate, so pruning against it would drop
+            // that profile's icons on a failure the launcher is still
+            // recovering from.
             LauncherDebugLog.event("persistIconSnapshot skipped: fresh load incomplete")
             return
         }
@@ -2377,11 +2434,12 @@ internal class LauncherViewModel(
             // trimming to it would drop everything.
             //
             // `isAppInventoryComplete` is the load-shaped one and it is not
-            // redundant with the emptiness check. The metadata prefill fills
-            // `installedApps` from a store that holds personal-profile apps only,
-            // so in the window before the fresh load lands the list is non-empty
-            // and every work app is missing from it -- and `priorityIconCacheIds`
-            // filters through that list, so even a work-docked app's id drops out.
+            // redundant with the emptiness check. The synchronous metadata
+            // prefill fills `installedApps` with personal-profile apps first
+            // while cached work apps and the fresh load run on IO, so in the
+            // window before the fresh load lands the list is non-empty yet may
+            // still be missing work apps -- and `priorityIconCacheIds` filters
+            // through that list, so even a work-docked app's id drops out.
             // Trimming there would evict exactly the restored work icons the
             // snapshot existed to keep warm. A degraded load leaves the same
             // gap -- it publishes without the profile it could not read -- so
