@@ -342,6 +342,10 @@ class MainActivityRobolectricScreenshotTest {
             "restart should reopen Settings",
             restart.getBooleanExtra(EXTRA_REOPEN_SETTINGS, false),
         )
+        // ...at the place on the page where the switch was, not the top.
+        val scroll = restart.getIntExtra(EXTRA_SETTINGS_SCROLL, 0)
+        assertTrue("restart should carry the Settings scroll ($scroll)", scroll > 0)
+        assertEquals(activity.viewModel.settingsPlace.scroll, scroll)
         // NEW_TASK + CLEAR_TASK guarantee a brand-new root instance under the
         // singleTask launch mode instead of onNewIntent delivery to the dying
         // instance, whose window would keep the old surface format.

@@ -403,6 +403,7 @@ internal fun TypeLauncherApp(
             onOpenAgendaEvent = viewModel::openAgendaEvent,
             onSwipeDown = onSwipeDown,
             onDismissCrashBanner = viewModel::dismissCrashBanner,
+            settingsPlace = viewModel.settingsPlace,
             onCrashReportShared = viewModel::refreshCrashBanner,
             searchPlaceholderSuffix = searchPlaceholderSuffix,
         )
@@ -536,6 +537,7 @@ internal fun TypeLauncherApp(
     onOpenAgendaEvent: (AgendaEvent) -> Unit,
     onSwipeDown: () -> Unit = {},
     onDismissCrashBanner: () -> Unit = {},
+    settingsPlace: SettingsPlace = remember { SettingsPlace() },
     onCrashReportShared: () -> Unit = {},
     searchPlaceholderSuffix: String = BuildConfig.SEARCH_PLACEHOLDER_SUFFIX,
 ) {
@@ -1041,6 +1043,7 @@ internal fun TypeLauncherApp(
                         showCrashBanner = state.isCrashBannerVisible,
                         onShareCrash = startCrashReport,
                         onDismissCrash = onDismissCrashBanner,
+                        settingsPlace = settingsPlace,
                     )
                 } else if (state.isKioskActive) {
                     KioskScreen(

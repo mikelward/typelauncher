@@ -116,6 +116,25 @@ class WallpaperWindowModeRestartTest {
         }
     }
 
+    @Test
+    fun reopenSettingsExtra_restoresThePlaceOnThePage() {
+        val application = RuntimeEnvironment.getApplication()
+        val intent = Intent(application, MainActivity::class.java)
+            .putExtra(EXTRA_REOPEN_SETTINGS, true)
+            .putExtra(EXTRA_SETTINGS_SCROLL, 1234)
+            .putExtra(EXTRA_SETTINGS_QUERY, "wall")
+
+        val controller = Robolectric.buildActivity(MainActivity::class.java, intent).create()
+        try {
+            assertEquals(
+                SettingsPlace.Snapshot(scroll = 1234, query = "wall"),
+                controller.get().viewModel.settingsPlace.consumeRestore(),
+            )
+        } finally {
+            controller.destroy()
+        }
+    }
+
     // The system pans a wallpaper crop wider than the display by the offsets
     // the wallpaper-target window reports, and a window that never reports any
     // is defaulted to the wallpaper's left edge (right edge in RTL), not its

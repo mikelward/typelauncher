@@ -71,6 +71,10 @@ import kotlinx.coroutines.withContext
 // would be wrong.
 internal const val EXTRA_REOPEN_SETTINGS = "app.typelauncher.REOPEN_SETTINGS"
 
+/** The Settings scroll offset and search text a "Show wallpaper" restart reopens at. */
+internal const val EXTRA_SETTINGS_SCROLL = "app.typelauncher.SETTINGS_SCROLL"
+internal const val EXTRA_SETTINGS_QUERY = "app.typelauncher.SETTINGS_QUERY"
+
 internal const val TEST_WORK_PACKAGES_EXTRA = "app.typelauncher.TEST_WORK_PACKAGES"
 internal const val TEST_SEARCH_PLACEHOLDER_SUFFIX_EXTRA = "app.typelauncher.TEST_SEARCH_PLACEHOLDER_SUFFIX"
 internal const val TEST_SEARCH_PLACEHOLDER_SUFFIX_PROPERTY = "app.typelauncher.TEST_SEARCH_PLACEHOLDER_SUFFIX"
@@ -612,6 +616,12 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null &&
             intent?.getBooleanExtra(EXTRA_REOPEN_SETTINGS, false) == true
         ) {
+            viewModel.settingsPlace.restore(
+                SettingsPlace.Snapshot(
+                    scroll = intent.getIntExtra(EXTRA_SETTINGS_SCROLL, 0),
+                    query = intent.getStringExtra(EXTRA_SETTINGS_QUERY).orEmpty(),
+                ),
+            )
             viewModel.openSettings()
         }
         // Apply the persisted keyboard-auto-show preference before setContent
@@ -1503,6 +1513,9 @@ class MainActivity : ComponentActivity() {
         restartingForWallpaperWindowMode = true
         val restart = Intent(this, MainActivity::class.java)
             .putExtra(EXTRA_REOPEN_SETTINGS, true)
+            // Land back where the user was on the page, not at its top.
+            .putExtra(EXTRA_SETTINGS_SCROLL, viewModel.settingsPlace.scroll)
+            .putExtra(EXTRA_SETTINGS_QUERY, viewModel.settingsPlace.query)
             // Hardening for the singleTask launch mode: intent delivery already
             // skips a finishing instance (finish() below runs before
             // startActivity, and only non-finishing activities are eligible for

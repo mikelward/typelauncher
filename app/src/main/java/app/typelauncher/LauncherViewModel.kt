@@ -590,6 +590,9 @@ internal class LauncherViewModel(
     )
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
 
+    /** Where the user is on the Settings page, carried across a "Show wallpaper" restart. */
+    val settingsPlace = SettingsPlace()
+
     // One-shot signal the launcher uses to ask the search field to grab focus
     // and re-raise the soft keyboard. Emitted when the user pull-up gesture
     // reaches its second stage (recents bar already open), and when the activity
