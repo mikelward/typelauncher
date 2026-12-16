@@ -337,6 +337,7 @@
     <string name="settings_home_widgets_edit_button">Edit</string>
     <string name="settings_home_widgets_edit_button_description">Edit home widgets</string>
     <string name="settings_kiosk_mode_title">Kiosk mode</string>
+    <string name="settings_kiosk_needs_widgets" tools:ignore="MissingTranslation">Needs widgets on home screen</string>
     <string name="kiosk_mode_hold_hint">Long press to unlock</string>
     <!-- Kiosk mode's switch for locking the device whenever its display shows. -->
     <!-- TODO: translate -->

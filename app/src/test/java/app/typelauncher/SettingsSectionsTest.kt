@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -70,13 +72,6 @@ class SettingsSectionsTest {
 
         composeRule.onNodeWithTag(SETTINGS_FOLDERS_SCREEN_TAG).assertDoesNotExist()
         composeRule.onNodeWithTag(SETTINGS_SCREEN_TAG).assertIsDisplayed()
-    }
-
-    @Test
-    fun theKioskRowShowsOnlyWithHomeWidgetsOn() {
-        show(LauncherUiState(isHomeWidgetsShown = false))
-
-        composeRule.onNodeWithTag(SETTINGS_KIOSK_ROW_TAG).assertDoesNotExist()
     }
 
     @Test
@@ -188,6 +183,13 @@ class SettingsSectionsTest {
         val firstRow = tops.count { kotlin.math.abs(it - tops.min()) < 1f }
         val expected = dockIconSizing(411, LauncherUiState().dockIconSizeDp).slotCount
         assertEquals(expected, firstRow)
+    }
+
+    @Test
+    fun theKioskRowShowsWithWidgetsOffAndSaysWhatItNeeds() {
+        show(LauncherUiState(isHomeWidgetsShown = false))
+        composeRule.onNodeWithTag(SETTINGS_KIOSK_ROW_TAG).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText("Needs widgets on home screen").assertIsDisplayed()
     }
 
     private fun app(name: String, category: AppCategory? = null): InstalledApp = InstalledApp(

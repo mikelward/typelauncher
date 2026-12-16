@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -208,12 +209,14 @@ internal fun SettingsNavRow(
     summary: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else SETTINGS_DISABLED_ROW_ALPHA),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -288,6 +291,9 @@ internal fun SettingsSubPageScaffold(
         )
     }
 }
+
+/** Material's disabled-content opacity, for a row that can't be used yet. */
+private const val SETTINGS_DISABLED_ROW_ALPHA = 0.38f
 
 /** How far into the quick-nav row its edge fade reaches. */
 internal const val SETTINGS_QUICK_NAV_FADE_DP = 48
