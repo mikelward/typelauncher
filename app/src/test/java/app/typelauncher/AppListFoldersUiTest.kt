@@ -94,6 +94,34 @@ class AppListFoldersUiTest {
     }
 
     @Test
+    fun reversedGrid_fillsTheFolderRowNearestTheSearchBox() = assertFullFolderRow(reversed = true)
+
+    @Test
+    fun grid_fillsTheTopFolderRow() = assertFullFolderRow(reversed = false)
+
+    /**
+     * More folders than a row holds: the row that is full is the one nearest
+     * the search box (the bottom in a reversed grid, the top otherwise), and
+     * the folders still read left to right, top to bottom.
+     */
+    private fun assertFullFolderRow(reversed: Boolean) {
+        val categories = AppCategory.entries.filter { it != AppCategory.Other }.take(7)
+        val folders = categories.map { AppListFolder(AppFolderDef.builtIn(it), listOf(app("${it.name} app", it))) }
+        compose(layout = AppListLayout.IconOnly, apps = listOf(mail), folders = folders, reverseLayout = reversed)
+
+        val bounds = categories.map { category ->
+            composeRule.onNodeWithTag("$APP_LIST_FOLDER_TAG:${category.storageKey}").fetchSemanticsNode().boundsInRoot
+        }
+        val rows = bounds.groupBy { it.top }.toSortedMap().values.toList()
+        assertEquals(2, rows.size)
+        val (full, short) = if (reversed) rows[1] to rows[0] else rows[0] to rows[1]
+        assertTrue("full row ${full.size}, short row ${short.size}", full.size > short.size)
+        // In order: left to right within a row, top row first.
+        val readingOrder = bounds.sortedWith(compareBy({ it.top }, { it.left }))
+        assertEquals(bounds, readingOrder)
+    }
+
+    @Test
     fun onlyFolders_isNotAnEmptyList() {
         // Every app filed away leaves no loose apps, but the folders are still
         // results; the "No matches" state would hide them.
