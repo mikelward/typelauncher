@@ -114,7 +114,6 @@
     <string name="settings_title">הגדרות</string>
     <string name="settings_done_button">סיום</string>
     <string name="settings_default_launcher_button">הגדרה כמשגר ברירת מחדל</string>
-    <string name="settings_already_default_launcher_button">כבר משגר ברירת המחדל</string>
     <string name="settings_app_list_layout_title">סגנון רשימת האפליקציות</string>
     <string name="settings_app_list_layout_option_name_beside">שם לצד</string>
     <string name="settings_app_list_layout_option_name_below">שם מתחת</string>

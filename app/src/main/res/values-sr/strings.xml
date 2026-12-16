@@ -113,7 +113,6 @@
     <string name="settings_title">Подешавања</string>
     <string name="settings_done_button">Готово</string>
     <string name="settings_default_launcher_button">Постави као подразумевани лаунчер</string>
-    <string name="settings_already_default_launcher_button">Већ је подразумевани лаунчер</string>
     <string name="settings_app_list_layout_title">Стил списка апликација</string>
     <string name="settings_app_list_layout_option_name_beside">Назив поред</string>
     <string name="settings_app_list_layout_option_name_below">Назив испод</string>

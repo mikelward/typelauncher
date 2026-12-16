@@ -114,7 +114,6 @@
     <string name="settings_title">Nustatymai</string>
     <string name="settings_done_button">Atlikta</string>
     <string name="settings_default_launcher_button">Nustatyti kaip numatytąjį paleidiklį</string>
-    <string name="settings_already_default_launcher_button">Jau yra numatytasis paleidiklis</string>
     <string name="settings_app_list_layout_title">Programų sąrašo stilius</string>
     <string name="settings_app_list_layout_option_name_beside">Pavadinimas šalia</string>
     <string name="settings_app_list_layout_option_name_below">Pavadinimas apačioje</string>

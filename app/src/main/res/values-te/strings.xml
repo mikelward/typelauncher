@@ -112,7 +112,6 @@
     <string name="settings_title">సెట్టింగ్‌లు</string>
     <string name="settings_done_button">పూర్తయింది</string>
     <string name="settings_default_launcher_button">డిఫాల్ట్ లాంచర్‌గా సెట్ చేయి</string>
-    <string name="settings_already_default_launcher_button">ఇప్పటికే డిఫాల్ట్ లాంచర్</string>
     <string name="settings_app_list_layout_title">యాప్ జాబితా శైలి</string>
     <string name="settings_app_list_layout_option_name_beside">పేరు పక్కన</string>
     <string name="settings_app_list_layout_option_name_below">పేరు కింద</string>

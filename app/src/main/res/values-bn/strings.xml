@@ -112,7 +112,6 @@
     <string name="settings_title">সেটিংস</string>
     <string name="settings_done_button">সম্পন্ন</string>
     <string name="settings_default_launcher_button">ডিফল্ট লঞ্চার হিসেবে সেট করুন</string>
-    <string name="settings_already_default_launcher_button">ইতিমধ্যেই ডিফল্ট লঞ্চার</string>
     <string name="settings_app_list_layout_title">অ্যাপ তালিকার স্টাইল</string>
     <string name="settings_app_list_layout_option_name_beside">পাশে নাম</string>
     <string name="settings_app_list_layout_option_name_below">নিচে নাম</string>

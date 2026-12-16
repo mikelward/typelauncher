@@ -112,7 +112,6 @@
     <string name="settings_title">ቅንብሮች</string>
     <string name="settings_done_button">ተጠናቋል</string>
     <string name="settings_default_launcher_button">እንደ ነባሪ አስጀማሪ አዘጋጅ</string>
-    <string name="settings_already_default_launcher_button">አስቀድሞ ነባሪ አስጀማሪ ነው</string>
     <string name="settings_app_list_layout_title">የመተግበሪያ ዝርዝር ቅጥ</string>
     <string name="settings_app_list_layout_option_name_beside">ስም በጎን</string>
     <string name="settings_app_list_layout_option_name_below">ስም ከታች</string>

@@ -112,7 +112,6 @@
     <string name="settings_title">Izilungiselelo</string>
     <string name="settings_done_button">Kwenziwe</string>
     <string name="settings_default_launcher_button">Setha njengesiqalisi esizenzakalelayo</string>
-    <string name="settings_already_default_launcher_button">Vele isiqalisi esizenzakalelayo</string>
     <string name="settings_app_list_layout_title">Isitayela sohlu lwezinhlelo zokusebenza</string>
     <string name="settings_app_list_layout_option_name_beside">Igama eceleni</string>
     <string name="settings_app_list_layout_option_name_below">Igama ngezansi</string>

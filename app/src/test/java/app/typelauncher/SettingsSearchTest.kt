@@ -1,0 +1,156 @@
+package app.typelauncher
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Settings search: the field, its results, and where a result takes you. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w411dp-h891dp")
+class SettingsSearchTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private var appInfoOpened = 0
+
+    private fun show(state: LauncherUiState = LauncherUiState()) {
+        composeRule.setContent {
+            TypeLauncherTheme {
+                SettingsScreen(
+                    state = state,
+                    innerPadding = PaddingValues(),
+                    onCloseSettings = {},
+                    onRequestDefaultLauncher = {},
+                    onDockEnabledChanged = {},
+                    onAppListLayoutChanged = {},
+                    onDockVisibleIconCountChanged = {},
+                    onAppListSortOrderChanged = {},
+                    onUnhideApp = {},
+                    onOpenLauncherAppInfo = { appInfoOpened++ },
+                    onOpenPlayUpdate = {},
+                    onCompletePlayUpdate = {},
+                    onDismissPlayUpdate = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    private fun search(query: String) {
+        composeRule.onNodeWithTag(SETTINGS_SEARCH_FIELD_TAG).performTextInput(query)
+        composeRule.waitForIdle()
+    }
+
+    private fun result(target: SettingsSearchTarget) = composeRule.onNodeWithTag(target.rowTag)
+
+    @Test
+    fun searchingShowsResultsInPlaceOfTheSections() {
+        show()
+        composeRule.onNodeWithTag(SettingsSection.AppList.chipTag).assertIsDisplayed()
+        search("dark")
+        result(SettingsSearchTarget.Theme).assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_SCREEN_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(SettingsSection.AppList.chipTag).assertDoesNotExist()
+    }
+
+    @Test
+    fun clearingTheSearchBringsTheSectionsBack() {
+        show()
+        search("dark")
+        composeRule.onNodeWithTag(SETTINGS_SEARCH_CLEAR_TAG).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SETTINGS_SCREEN_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_SEARCH_RESULTS_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun aResultScrollsToItsSetting() {
+        show()
+        search("analytics")
+        result(SettingsSearchTarget.Analytics).performClick()
+        composeRule.waitForIdle()
+        // The last row on the page, so it shows only once the page scrolls to it.
+        composeRule.onNodeWithTag(ANALYTICS_SWITCH_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_SEARCH_RESULTS_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun aResultOnAPageOpensThePage() {
+        show(LauncherUiState(isHomeWidgetsShown = true, isKioskMode = true))
+        search("camera")
+        result(SettingsSearchTarget.KioskWakeOnCamera).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SETTINGS_KIOSK_SCREEN_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(KIOSK_DIM_WHEN_IDLE_SWITCH_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun aSettingThePageHidesIsNotFound() {
+        // "Call using" shows only while contacts are searched.
+        show()
+        search("call using")
+        result(SettingsSearchTarget.CallUsing).assertDoesNotExist()
+        composeRule.onNodeWithTag(SETTINGS_SEARCH_NO_MATCH_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun aSettingThePageShowsIsFound() {
+        show(LauncherUiState(isContactSearchEnabled = true))
+        search("call using")
+        result(SettingsSearchTarget.CallUsing).assertIsDisplayed()
+    }
+
+    @Test
+    fun theDefaultLauncherButtonSitsBetweenTheFieldAndTheChipsUntilSearching() {
+        show()
+        val field = composeRule.onNodeWithTag(SETTINGS_SEARCH_FIELD_TAG).fetchSemanticsNode().boundsInRoot
+        val button = composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).fetchSemanticsNode().boundsInRoot
+        val chip = composeRule.onNodeWithTag(SettingsSection.AppList.chipTag).fetchSemanticsNode().boundsInRoot
+        assert(field.bottom <= button.top && button.bottom <= chip.top)
+        search("launcher")
+        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertDoesNotExist()
+        result(SettingsSearchTarget.DefaultLauncher).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun theDefaultLauncherIsNotFoundOnceItIsTheDefault() {
+        show(LauncherUiState(isDefaultLauncher = true))
+        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertDoesNotExist()
+        search("default launcher")
+        result(SettingsSearchTarget.DefaultLauncher).assertDoesNotExist()
+    }
+
+    @Test
+    fun aMenuResultDoesWhatTheMenuItemDoes() {
+        show()
+        search("app info")
+        result(SettingsSearchTarget.AppInfo).performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, appInfoOpened)
+    }
+
+    @Test
+    fun aResultShowsWhatItIsSetToNow() {
+        show(LauncherUiState(isDockEnabled = false))
+        search("show dock")
+        result(SettingsSearchTarget.ShowDock).assertIsDisplayed()
+        composeRule.onNode(
+            hasText("Off") and hasAnyAncestor(hasTestTag(SettingsSearchTarget.ShowDock.rowTag)),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+    }
+}

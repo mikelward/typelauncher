@@ -113,7 +113,6 @@
     <string name="settings_title">Postavke</string>
     <string name="settings_done_button">Gotovo</string>
     <string name="settings_default_launcher_button">Postavi kao zadani launcher</string>
-    <string name="settings_already_default_launcher_button">Već je zadani launcher</string>
     <string name="settings_app_list_layout_title">Stil popisa aplikacija</string>
     <string name="settings_app_list_layout_option_name_beside">Naziv sa strane</string>
     <string name="settings_app_list_layout_option_name_below">Naziv ispod</string>

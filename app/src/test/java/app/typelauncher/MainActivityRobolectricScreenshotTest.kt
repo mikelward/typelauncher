@@ -1717,7 +1717,7 @@ class MainActivityRobolectricScreenshotTest {
         composeRule.onNodeWithText("Show dock").assertExists()
         composeRule.onNodeWithText("Show agenda").assertExists()
         composeRule.onNodeWithText("Icons per row: 6").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertIsDisplayed()
         saveScreenshot("compose_settings_default_launcher_button_robolectric.png")
 
         composeRule.onNodeWithTag(SETTINGS_DONE_BUTTON_TAG).performClick()
@@ -1941,7 +1941,7 @@ class MainActivityRobolectricScreenshotTest {
     }
 
     @Test
-    fun defaultLauncherButtonIsDisabledWhenAlreadyDefaultLauncher() {
+    fun defaultLauncherButtonIsGoneWhenAlreadyDefaultLauncher() {
         val roleManager = composeRule.activity.getSystemService(RoleManager::class.java)
         (shadowOf(roleManager) as ShadowRoleManager).addHeldRole(RoleManager.ROLE_HOME)
         composeRule.activity.viewModel.refreshPermissionDrivenUi()
@@ -1950,8 +1950,8 @@ class MainActivityRobolectricScreenshotTest {
         composeRule.onNodeWithTag(SETTINGS_BUTTON_TAG).performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertIsNotEnabled()
-        composeRule.onNodeWithText("Already default launcher").assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_SEARCH_FIELD_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertDoesNotExist()
         saveScreenshot("compose_settings_already_default_launcher_robolectric.png")
     }
 

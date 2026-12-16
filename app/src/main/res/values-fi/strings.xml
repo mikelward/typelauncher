@@ -112,7 +112,6 @@
     <string name="settings_title">Asetukset</string>
     <string name="settings_done_button">Valmis</string>
     <string name="settings_default_launcher_button">Aseta oletuslauncheriksi</string>
-    <string name="settings_already_default_launcher_button">Jo oletuslauncher</string>
     <string name="settings_app_list_layout_title">Sovellusluettelon tyyli</string>
     <string name="settings_app_list_layout_option_name_beside">Nimi vieressä</string>
     <string name="settings_app_list_layout_option_name_below">Nimi alla</string>

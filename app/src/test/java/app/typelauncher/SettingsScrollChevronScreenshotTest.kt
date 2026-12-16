@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -105,6 +106,24 @@ class SettingsScrollChevronScreenshotTest {
         composeRule.waitForIdle()
 
         capture("compose_settings_app_list_preview_folders_robolectric.png")
+    }
+
+    @Test
+    fun settings_searchResults() {
+        showSettings()
+        composeRule.onNodeWithTag(SETTINGS_SEARCH_FIELD_TAG).performTextInput("dark")
+        composeRule.waitForIdle()
+
+        capture("compose_settings_search_results_robolectric.png")
+    }
+
+    @Test
+    fun settings_searchResultsForAWordStart() {
+        showSettings()
+        composeRule.onNodeWithTag(SETTINGS_SEARCH_FIELD_TAG).performTextInput("dock")
+        composeRule.waitForIdle()
+
+        capture("compose_settings_search_results_dock_robolectric.png")
     }
 
     private fun app(name: String, category: AppCategory? = null): InstalledApp = InstalledApp(

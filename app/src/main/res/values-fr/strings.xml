@@ -113,7 +113,6 @@
     <string name="settings_title">Paramètres</string>
     <string name="settings_done_button">Terminé</string>
     <string name="settings_default_launcher_button">Définir comme lanceur par défaut</string>
-    <string name="settings_already_default_launcher_button">Déjà lanceur par défaut</string>
     <string name="settings_app_list_layout_title">Style de la liste des applications</string>
     <string name="settings_app_list_layout_option_name_beside">Nom à côté</string>
     <string name="settings_app_list_layout_option_name_below">Nom en dessous</string>

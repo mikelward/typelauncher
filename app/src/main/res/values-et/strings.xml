@@ -112,7 +112,6 @@
     <string name="settings_title">Seaded</string>
     <string name="settings_done_button">Valmis</string>
     <string name="settings_default_launcher_button">Määra vaikekäivitajaks</string>
-    <string name="settings_already_default_launcher_button">Juba vaikekäivitaja</string>
     <string name="settings_app_list_layout_title">Rakenduste loendi stiil</string>
     <string name="settings_app_list_layout_option_name_beside">Nimi kõrval</string>
     <string name="settings_app_list_layout_option_name_below">Nimi all</string>

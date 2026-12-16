@@ -114,7 +114,6 @@
     <string name="settings_title">Nastavení</string>
     <string name="settings_done_button">Hotovo</string>
     <string name="settings_default_launcher_button">Nastavit jako výchozí launcher</string>
-    <string name="settings_already_default_launcher_button">Již výchozí launcher</string>
     <string name="settings_app_list_layout_title">Styl seznamu aplikací</string>
     <string name="settings_app_list_layout_option_name_beside">Název vedle</string>
     <string name="settings_app_list_layout_option_name_below">Název pod</string>

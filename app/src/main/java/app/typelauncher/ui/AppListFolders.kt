@@ -1009,7 +1009,7 @@ internal fun AiSortSettingsRows(
     onResort: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.AiSort),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -1035,7 +1035,7 @@ internal fun AiSortSettingsRows(
         )
     }
     if (isEnabled && progress.phase != AiSortPhase.Unavailable) {
-        TextButton(onClick = onResort, modifier = Modifier.testTag(AI_SORT_RESORT_TAG)) {
+        TextButton(onClick = onResort, modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.AiResort).testTag(AI_SORT_RESORT_TAG)) {
             Text(stringResource(R.string.settings_ai_sort_resort))
         }
     }
@@ -1364,7 +1364,7 @@ private const val DISABLED_ALPHA = 0.38f
 internal fun PlaySortSettingsRows(state: PlaySortState, actions: PlaySortActions) {
     if (!state.hasUsed) return
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.PlaySortAuto),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -1379,7 +1379,7 @@ internal fun PlaySortSettingsRows(state: PlaySortState, actions: PlaySortActions
             modifier = Modifier.testTag(PLAY_SORT_AUTO_SWITCH_TAG),
         )
     }
-    TextButton(onClick = actions.onResort, modifier = Modifier.testTag(PLAY_SORT_RESORT_TAG)) {
+    TextButton(onClick = actions.onResort, modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.PlaySortResort).testTag(PLAY_SORT_RESORT_TAG)) {
         Text(stringResource(R.string.settings_play_sort_resort))
     }
 }

@@ -112,7 +112,6 @@
     <string name="settings_title">تنظیمات</string>
     <string name="settings_done_button">انجام شد</string>
     <string name="settings_default_launcher_button">تنظیم به‌عنوان لانچر پیش‌فرض</string>
-    <string name="settings_already_default_launcher_button">از قبل لانچر پیش‌فرض است</string>
     <string name="settings_app_list_layout_title">سبک فهرست برنامه‌ها</string>
     <string name="settings_app_list_layout_option_name_beside">نام در کنار</string>
     <string name="settings_app_list_layout_option_name_below">نام در زیر</string>

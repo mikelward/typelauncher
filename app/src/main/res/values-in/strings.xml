@@ -111,7 +111,6 @@
     <string name="settings_title">Pengaturan</string>
     <string name="settings_done_button">Selesai</string>
     <string name="settings_default_launcher_button">Atur sebagai peluncur default</string>
-    <string name="settings_already_default_launcher_button">Sudah menjadi peluncur default</string>
     <string name="settings_app_list_layout_title">Gaya daftar aplikasi</string>
     <string name="settings_app_list_layout_option_name_beside">Nama di samping</string>
     <string name="settings_app_list_layout_option_name_below">Nama di bawah</string>
