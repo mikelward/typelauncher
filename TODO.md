@@ -157,6 +157,15 @@
 
 ### Decisions needing review
 
+- [ ] **Settings in sections** (2026-12-16): kept the existing row labels
+      inside the new sections ("App list/grid style", "Dock style",
+      "Landscape dock") so their translations stand, rather than shortening
+      them to "Style" and "In landscape" as in the mock. The new section,
+      Folders and On/Off strings are English-only until approved. The
+      Folders and Kiosk mode pages use Licenses' header (title, Back button
+      on the right) rather than a back arrow. "Hidden apps" became a row
+      with a chevron, without a count. Next: mock a search/filter for Settings.
+
 - [ ] **New built-in folders** (2026-11-19): from the maintainer's list,
       added Food, Government, Internet, Kids, Music, Pets & animals, Photos,
       Sports, and (asked for outright) Transport and Weather. Guessed the

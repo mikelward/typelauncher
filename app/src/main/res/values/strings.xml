@@ -134,6 +134,15 @@
     <string name="app_actions_description">App actions</string>
     <string name="settings_title">Settings</string>
     <string name="settings_done_button">Done</string>
+    <string name="settings_section_app_list" tools:ignore="MissingTranslation">App list</string>
+    <string name="settings_section_dock" tools:ignore="MissingTranslation">Dock</string>
+    <string name="settings_section_search" tools:ignore="MissingTranslation">Search</string>
+    <string name="settings_section_home_screen" tools:ignore="MissingTranslation">Home screen</string>
+    <string name="settings_section_appearance" tools:ignore="MissingTranslation">Appearance</string>
+    <string name="settings_section_privacy" tools:ignore="MissingTranslation">Privacy</string>
+    <string name="settings_folders_title" tools:ignore="MissingTranslation">Folders</string>
+    <string name="settings_state_on" tools:ignore="MissingTranslation">On</string>
+    <string name="settings_state_off" tools:ignore="MissingTranslation">Off</string>
     <string name="settings_default_launcher_button">Set as default launcher</string>
     <string name="settings_already_default_launcher_button">Already default launcher</string>
     <string name="settings_app_list_layout_title">App list/grid style</string>
