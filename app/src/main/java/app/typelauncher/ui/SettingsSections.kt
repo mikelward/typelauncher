@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -13,9 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -29,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -45,6 +44,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /**
  * The groups Settings is split into, in page order. Each is a titled card on the
@@ -89,63 +89,97 @@ internal fun currentSettingsSection(
     scrollPosition: Int,
     slackPx: Int,
     maxScroll: Int,
-): SettingsSection {
+): SettingsSection = sectionReachPoints(headerOffsets, slackPx, maxScroll)
+    .lastOrNull { (_, reachAt) -> reachAt <= scrollPosition }?.first ?: SettingsSection.entries.first()
+
+/**
+ * How far through the sections the page is, from 0 (the first section) to the
+ * last section's index (the bottom of the page), counting the part of the
+ * current section scrolled past: halfway from Dock's turn to Search's is 2.5.
+ * Uses the same turns as [currentSettingsSection], so it reaches a section's
+ * index exactly when that section's chip is selected.
+ */
+internal fun settingsSectionProgress(
+    headerOffsets: Map<SettingsSection, Int>,
+    scrollPosition: Int,
+    slackPx: Int,
+    maxScroll: Int,
+): Float {
+    val points = sectionReachPoints(headerOffsets, slackPx, maxScroll)
+    val i = points.indexOfLast { (_, reachAt) -> reachAt <= scrollPosition }
+    if (i < 0) return 0f
+    val (section, reachAt) = points[i]
+    val next = points.getOrNull(i + 1) ?: return section.ordinal.toFloat()
+    val start = reachAt.coerceAtLeast(0)
+    val span = (next.second - start).coerceAtLeast(1)
+    val fraction = ((scrollPosition - start).toFloat() / span).coerceIn(0f, 1f)
+    return section.ordinal + fraction * (next.first.ordinal - section.ordinal)
+}
+
+/** Each placed section with the scroll position at which its turn begins. */
+private fun sectionReachPoints(
+    headerOffsets: Map<SettingsSection, Int>,
+    slackPx: Int,
+    maxScroll: Int,
+): List<Pair<SettingsSection, Int>> {
     val present = SettingsSection.entries.filter { it in headerOffsets }
-    val reachAt = present.associateWith { headerOffsets.getValue(it) - slackPx }.toMutableMap()
+    val reachAt = present.map { headerOffsets.getValue(it) - slackPx }.toMutableList()
     if (maxScroll > 0) {
-        val firstUnreachable = present.indexOfFirst { reachAt.getValue(it) > maxScroll }
+        val firstUnreachable = reachAt.indexOfFirst { it > maxScroll }
         if (firstUnreachable >= 0) {
             // The last reachable section joins the share; the one before it
             // keeps its own start as the share's.
             val shareStart = (firstUnreachable - 1).coerceAtLeast(0)
-            val sharing = present.subList(shareStart, present.size)
-            val base = present.getOrNull(shareStart - 1)?.let { reachAt.getValue(it).coerceAtLeast(0) } ?: 0
-            sharing.forEachIndexed { i, section ->
-                val shared = base + (maxScroll - base) * (i + 1) / sharing.size
-                reachAt[section] = minOf(reachAt.getValue(section), shared)
+            val sharing = present.size - shareStart
+            val base = reachAt.getOrNull(shareStart - 1)?.coerceAtLeast(0) ?: 0
+            for (i in shareStart until present.size) {
+                val shared = base + (maxScroll - base) * (i - shareStart + 1) / sharing
+                reachAt[i] = minOf(reachAt[i], shared)
             }
         }
     }
-    return present.lastOrNull { reachAt.getValue(it) <= scrollPosition } ?: SettingsSection.entries.first()
+    return present.zip(reachAt)
 }
 
 /**
  * The quick-nav row under the Settings title: one chip per section, the current
- * one selected. It scrolls sideways when the chips don't fit, and fades out at
- * whichever edge has more chips past it, so the cut-off chip reads as "more
- * this way" rather than a clipped label. The fade is a mask on the chips
- * themselves rather than a band painted in the page color, because with "Show
- * wallpaper" on the page behind them is the wallpaper.
+ * one selected. When the chips don't fit, the row slides with the page: the
+ * first chip against the start edge at the top of the page, the last against
+ * the end edge at the bottom, and in between in step with [progress], so chips
+ * on both sides of the selected one stay in view and the row never jumps
+ * (maintainer, 2026-12-16). It fades out at whichever edge has more chips past
+ * it, so the cut-off chip reads as "more this way" rather than a clipped label.
+ * The fade is a mask on the chips themselves rather than a band painted in the
+ * page color, because with "Show wallpaper" on the page behind them is the
+ * wallpaper.
+ *
+ * [progress] is read only inside the effect that moves the row, never in
+ * composition, so a scroll moves the row without recomposing the page.
  */
 @Composable
 internal fun SettingsQuickNav(
     selected: SettingsSection,
+    progress: () -> Float,
     onSectionClick: (SettingsSection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = rememberLazyListState()
+    val rowScroll = rememberScrollState()
     // Right to left, the row starts at the right, so "more before" is off the
     // right edge and "more after" off the left.
     val layoutDirection = LocalLayoutDirection.current
     val fades by remember(layoutDirection) {
         derivedStateOf {
-            settingsQuickNavFades(listState.canScrollBackward, listState.canScrollForward, layoutDirection)
+            settingsQuickNavFades(rowScroll.canScrollBackward, rowScroll.canScrollForward, layoutDirection)
         }
     }
-    // Keep the selected chip on screen as the page scrolls past sections whose
-    // chips are off the end of the row.
-    LaunchedEffect(selected) {
-        val index = selected.ordinal
-        val visible = listState.layoutInfo.visibleItemsInfo
-        val fullyVisible = visible.any { item ->
-            item.index == index &&
-                item.offset >= listState.layoutInfo.viewportStartOffset &&
-                item.offset + item.size <= listState.layoutInfo.viewportEndOffset
-        }
-        if (!fullyVisible) listState.animateScrollToItem(index)
+    val lastIndex = SettingsSection.entries.lastIndex
+    // dispatchRawDelta rather than scrollTo: scrollTo waits on the row's scroll
+    // lock, so a drag on the row would cancel it and end this effect for good.
+    LaunchedEffect(rowScroll) {
+        snapshotFlow { (rowScroll.maxValue * progress() / lastIndex).roundToInt() }
+            .collect { target -> rowScroll.dispatchRawDelta((target - rowScroll.value).toFloat()) }
     }
-    LazyRow(
-        state = listState,
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .testTag(SETTINGS_QUICK_NAV_TAG)
@@ -173,11 +207,12 @@ internal fun SettingsQuickNav(
                         blendMode = BlendMode.DstIn,
                     )
                 }
-            },
-        contentPadding = PaddingValues(horizontal = 16.dp),
+            }
+            .horizontalScroll(rowScroll)
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        itemsIndexed(SettingsSection.entries) { _, section ->
+        SettingsSection.entries.forEach { section ->
             FilterChip(
                 selected = section == selected,
                 onClick = { onSectionClick(section) },

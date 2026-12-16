@@ -1,5 +1,8 @@
 package app.typelauncher
 
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -157,6 +160,67 @@ class SettingsSectionsTest {
         assertEquals(SettingsSection.entries.toList(), seen.toList())
     }
 
+    /**
+     * The chip row slides with the page: the first chip at the start edge at
+     * the top, the last at the end edge at the bottom, part way in between, so
+     * chips on both sides stay in view.
+     */
+    @Test
+    @Config(qualifiers = "w320dp-h891dp")
+    fun theChipRowSlidesWithThePage() {
+        show()
+        val first = SettingsSection.entries.first().chipTag
+        val last = SettingsSection.entries.last().chipTag
+        val row = bounds(SETTINGS_QUICK_NAV_TAG)
+        // The first chip's inset from the start edge at the top; the last
+        // chip has the same inset from the end edge at the bottom.
+        val pad = bounds(first).left - row.left
+        assertTrue("the first chip starts the row", pad in 0f..with(composeRule.density) { 24.dp.toPx() })
+        assertTrue("the chips overflow the row", bounds(last).right > row.right)
+
+        scrollPageBy(1_200f)
+        assertTrue("part way, the first chip has slid off", bounds(first).left < row.left + pad - 1f)
+        assertTrue("part way, the last chip is still off the end", bounds(last).right > row.right - pad + 1f)
+
+        scrollPageBy(100_000f)
+        assertEquals(row.right - pad, bounds(last).right, 1f)
+    }
+
+    /**
+     * Dragging the chip row while the page moves must not stop the row from
+     * following the page afterwards.
+     */
+    @Test
+    @Config(qualifiers = "w320dp-h891dp")
+    fun theChipRowKeepsFollowingAfterTheUserDragsIt() {
+        show()
+        val first = SettingsSection.entries.first().chipTag
+        composeRule.onNodeWithTag(SETTINGS_QUICK_NAV_TAG).performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(-40f, 0f))
+        }
+        scrollPageBy(600f)
+        composeRule.onNodeWithTag(SETTINGS_QUICK_NAV_TAG).performTouchInput { up() }
+        composeRule.waitForIdle()
+        val afterDrag = bounds(first).left
+
+        scrollPageBy(600f)
+
+        assertTrue("the row moved on with the page", bounds(first).left < afterDrag - 1f)
+    }
+
+    private fun scrollPageBy(px: Float) {
+        composeRule.onNodeWithTag(SETTINGS_SCREEN_TAG)
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, px) }
+        composeRule.waitForIdle()
+    }
+
+    /** Unclipped bounds: a chip slid past the row's edge keeps its real position. */
+    private fun bounds(tag: String): androidx.compose.ui.geometry.Rect {
+        val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode()
+        return androidx.compose.ui.geometry.Rect(node.positionInRoot, node.size.toSize())
+    }
+
     @Test
     fun iconsPerRowSitsUnderAppearanceBeforeDock() {
         show()
@@ -309,6 +373,19 @@ class CurrentSettingsSectionTest {
         assertEquals(SettingsSection.Search, currentSettingsSection(offsets, 1300, 16, maxScroll = 1700))
         assertEquals(SettingsSection.HomeScreen, currentSettingsSection(offsets, 1500, 16, maxScroll = 1700))
         assertEquals(SettingsSection.Privacy, currentSettingsSection(offsets, 1700, 16, maxScroll = 1700))
+    }
+
+    @Test
+    fun progressCountsThePartOfTheSectionScrolledPast() {
+        // AppList's turn starts at 84, Appearance's at 584.
+        assertEquals(0f, settingsSectionProgress(offsets, 0, 16, maxScroll = 5000))
+        assertEquals(0.5f, settingsSectionProgress(offsets, 334, 16, maxScroll = 5000), 0.001f)
+        assertEquals(1f, settingsSectionProgress(offsets, 584, 16, maxScroll = 5000), 0.001f)
+    }
+
+    @Test
+    fun progressReachesTheLastSectionAtTheBottom() {
+        assertEquals(5f, settingsSectionProgress(offsets, 1700, 16, maxScroll = 1700), 0.001f)
     }
 
     @Test

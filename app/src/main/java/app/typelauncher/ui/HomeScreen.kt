@@ -8376,6 +8376,14 @@ internal fun SettingsScreen(
         } else {
         SettingsQuickNav(
             selected = jumpTarget ?: scrolledSection,
+            progress = {
+                settingsSectionProgress(
+                    headerOffsets = sectionOffsets,
+                    scrollPosition = settingsScrollState.value,
+                    slackPx = sectionSlackPx,
+                    maxScroll = settingsScrollState.maxValue,
+                )
+            },
             onSectionClick = { section ->
                 jumpTarget = section
                 val offset = sectionOffsets[section] ?: return@SettingsQuickNav
