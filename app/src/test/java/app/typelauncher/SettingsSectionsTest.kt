@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.LayoutDirection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -185,6 +186,49 @@ class SettingsSectionsTest {
         val firstRow = tops.count { kotlin.math.abs(it - tops.min()) < 1f }
         val expected = dockIconSizing(411, LauncherUiState().dockIconSizeDp).slotCount
         assertEquals(expected, firstRow)
+    }
+
+    @Test
+    fun theAppListPreviewShowsOneWholeListRowWhateverTheIconSize() {
+        assertThePreviewShowsOneWholeRow(listOf("App 1", "App 2", "App 3"), dockIconSizeDp = 32)
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun theAppListPreviewShowsOneWholeListRowAtALargeFontSize() {
+        assertThePreviewShowsOneWholeRow(listOf("A rather long app name that wraps", "App 2", "App 3"))
+    }
+
+    @Test
+    fun theAppListPreviewShowsOneRowOfFoldersInTheGrid() {
+        // Two apps in each of twelve categories: more folders than a row holds.
+        val apps = AppCategory.entries.take(12).flatMap { category ->
+            listOf(app("${category.name} 1", category), app("${category.name} 2", category))
+        }
+        show(LauncherUiState(filteredApps = apps, isAppFoldersEnabled = true, appListLayout = AppListLayout.IconOnly))
+        val preview = composeRule.onNodeWithTag(SETTINGS_APP_LIST_PREVIEW_TAG, useUnmergedTree = true)
+            .performScrollTo().fetchSemanticsNode()
+        val tile = composeRule.onAllNodes(
+            hasTestTag("$APP_LIST_FOLDER_TAG:${AppCategory.entries.first().storageKey}"),
+            useUnmergedTree = true,
+        ).fetchSemanticsNodes().first()
+        assertTrue(preview.size.height < 2 * tile.size.height)
+    }
+
+    private fun assertThePreviewShowsOneWholeRow(names: List<String>, dockIconSizeDp: Int = LauncherUiState().dockIconSizeDp) {
+        val apps = names.map { app(it) }
+        show(LauncherUiState(filteredApps = apps, appListLayout = AppListLayout.NameBeside, dockIconSizeDp = dockIconSizeDp))
+        // Unclipped sizes and positions: the preview's list clips a row cut
+        // short, which clipped bounds would hide.
+        val preview = composeRule.onNodeWithTag(SETTINGS_APP_LIST_PREVIEW_TAG, useUnmergedTree = true)
+            .performScrollTo().fetchSemanticsNode()
+        val previewBottom = preview.positionInRoot.y + preview.size.height
+        val rows = apps.mapNotNull { app ->
+            composeRule.onAllNodes(hasTestTag("$APP_ROW_TAG:${app.name}"), useUnmergedTree = true)
+                .fetchSemanticsNodes().firstOrNull()
+        }.filter { it.positionInRoot.y < previewBottom - 1f }
+        assertEquals(1, rows.size)
+        assertEquals(rows[0].size.height.toFloat(), preview.size.height.toFloat(), 1f)
     }
 
     @Test

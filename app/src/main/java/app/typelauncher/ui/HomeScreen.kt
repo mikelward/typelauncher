@@ -104,6 +104,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
@@ -2227,6 +2228,8 @@ private fun DockCard(
     dockIconCount: Int,
     dockLayout: DockLayout,
     modifier: Modifier = Modifier,
+    // The Settings preview draws the dock without the card's inset, at full size.
+    contentPadding: PaddingValues = PaddingValues(SECTION_CARD_PADDING_DP.dp),
     dockFolders: List<ResolvedDockFolder> = emptyList(),
     // A reversed sort puts rank 1 nearest the keyboard, so open folders fill
     // from the bottom (see [dockFolderSlots]).
@@ -2489,7 +2492,8 @@ private fun DockCard(
     // so the suppressed/restored target lands in the host immediately.
     LaunchedEffect(inPlaceFolder != null) { reportDockGeometry() }
     SectionCard(
-        modifier
+        contentPadding = contentPadding,
+        modifier = modifier
             .testTag(tags.cardTag)
             .onGloballyPositioned { coords ->
                 dockBoundsInRoot = coords.boundsInRoot()
@@ -2749,6 +2753,10 @@ private const val DOCK_FOLDER_MINI_GAP_DP = 2
 // The app list's row-layout icon size. Hoisted so the warm-up's reported size and
 // the rendered one cannot drift apart.
 private const val APP_ROW_ICON_SIZE_DP = 40
+private const val APP_ROW_VERTICAL_PADDING_DP = 8
+
+/** A list row's height: its icon and the padding above and below it. */
+private const val APP_ROW_HEIGHT_DP = APP_ROW_ICON_SIZE_DP + 2 * APP_ROW_VERTICAL_PADDING_DP
 
 private const val DOCK_FOLDER_TILE_PADDING_DP = 4
 // Horizontal (and vertical) inset around the Home content column, so the dock and
@@ -4841,6 +4849,14 @@ internal fun AppsCard(
     // returns to Home.
     scrollResetKey: Any? = null,
     modifier: Modifier = Modifier,
+    // Called with the list's first row height in px as drawn, for the Settings
+    // preview to show exactly one row whatever its font size or name length.
+    // Only the name-beside list reports it: there every item is one row, and
+    // a name can wrap; a grid row's height is fixed by its icon and one-line
+    // label (and its folders share one item several rows tall).
+    onFirstRowHeight: ((Int) -> Unit)? = null,
+    // The Settings preview draws the list without the card's inset, at full size.
+    contentPadding: PaddingValues = PaddingValues(SECTION_CARD_PADDING_DP.dp),
     onLaunchApp: (InstalledApp) -> Unit,
     onOpenAppInfo: (InstalledApp) -> Unit,
     onToggleDock: (InstalledApp, Int) -> Unit,
@@ -4961,7 +4977,8 @@ internal fun AppsCard(
     }
     CompositionLocalProvider(LocalAppFolderMenu provides folderMenu) {
         SectionCard(
-            modifier
+            contentPadding = contentPadding,
+            modifier = modifier
                 .testTag(APPS_CARD_TAG)
                 .onGloballyPositioned { coords ->
                     onCardBoundsChanged(Rect(coords.positionInRoot(), coords.size.toSize()))
@@ -5115,6 +5132,12 @@ internal fun AppsCard(
                 } else {
                     val listState = rememberLazyListState()
                     LaunchedEffect(scrollResetKey) { listState.scrollToItem(0) }
+                    if (onFirstRowHeight != null) {
+                        LaunchedEffect(listState) {
+                            snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size }
+                                .collect { if (it != null) onFirstRowHeight(it) }
+                        }
+                    }
                     val canScrollUp = { if (reverseLayout) listState.canScrollForward else listState.canScrollBackward }
                     val canScrollDown = { if (reverseLayout) listState.canScrollBackward else listState.canScrollForward }
                     // Same derivedStateOf rationale as the icon-only branch above:
@@ -6280,7 +6303,7 @@ private fun AppRow(
                         )
                     },
                 )
-                .padding(horizontal = 4.dp, vertical = 8.dp)
+                .padding(horizontal = 4.dp, vertical = APP_ROW_VERTICAL_PADDING_DP.dp)
                 .testTag("$APP_ROW_TAG:${app.displayName}"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -9776,6 +9799,7 @@ private fun SettingsPreviewAppsCard(
     state: LauncherUiState,
     iconSizeDp: Int,
     modifier: Modifier = Modifier,
+    onFirstRowHeight: ((Int) -> Unit)? = null,
 ) {
     // With folders on, the user's own folders at the top, as Home groups its
     // blank-query list (the same grouping, over the same state).
@@ -9804,6 +9828,8 @@ private fun SettingsPreviewAppsCard(
         reverseLayout = state.appListSortOrder.isReversed,
         scrollResetKey = state.query,
         modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        onFirstRowHeight = onFirstRowHeight,
         onLaunchApp = {},
         onOpenAppInfo = {},
         onToggleDock = { _, _ -> },
@@ -9834,6 +9860,7 @@ private fun SettingsPreviewDockCard(
         dockLayout = state.dockLayout,
         isSortReversed = state.appListSortOrder.isReversed,
         modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
         onLaunchApp = {},
         onOpenAppInfo = {},
         onToggleDock = { _, _ -> },
@@ -9848,8 +9875,6 @@ private fun SettingsPreviewDockCard(
     )
 }
 
-/** How many bars tall the App list section's preview is. */
-private const val SETTINGS_APP_LIST_PREVIEW_ROWS = 3
 
 /** Which part of Home a Settings preview draws, at the foot of the section it previews. */
 internal enum class SettingsPreviewPart {
@@ -9889,16 +9914,22 @@ private fun SettingsPreview(
     modifier: Modifier = Modifier,
     part: SettingsPreviewPart,
 ) {
-    val previewHeight = (dockIconSizeDp + SETTINGS_PREVIEW_CARD_CHROME_DP).dp
-    // The dock preview tracks the live `state.dockLayout`: `TitleBelow` adds a
-    // `labelSmall` strip beneath each icon, so a fixed `previewHeight` would
-    // clip the title in the preview the moment the user picks the option from
-    // the dropdown sitting just above. `SETTINGS_PREVIEW_CARD_CHROME_DP` is
-    // exactly `DOCK_ITEM_VERTICAL_PADDING_DP + SECTION_CARD_PADDING_DP * 2`,
-    // so adding the slot delta on top keeps the chrome math consistent.
-    val dockPreviewHeight = previewHeight +
-        (dockSlotHeightDp(dockIconSizeDp, state.dockLayout, LocalDensity.current.fontScale) -
-            (dockIconSizeDp + DOCK_ITEM_VERTICAL_PADDING_DP)).dp
+    // One row tall, with no card inset: a grid row is a dock slot's height;
+    // a list row is the first row's height as the list draws it (a name can
+    // wrap, or a large font outgrow the icon), and its usual height until then.
+    val fontScale = LocalDensity.current.fontScale
+    val estimatedRowHeight = when (state.appListLayout) {
+        AppListLayout.NameBeside -> APP_ROW_HEIGHT_DP
+        AppListLayout.NameBelow -> dockSlotHeightDp(dockIconSizeDp, DockLayout.TitleBelow, fontScale)
+        AppListLayout.IconOnly -> dockSlotHeightDp(dockIconSizeDp, DockLayout.IconOnly, fontScale)
+    }.dp
+    var drawnRowHeightPx by remember(state.appListLayout) { mutableIntStateOf(0) }
+    val appListPreviewHeight = if (state.appListLayout == AppListLayout.NameBeside && drawnRowHeightPx > 0) {
+        with(LocalDensity.current) { drawnRowHeightPx.toDp() }
+    } else {
+        estimatedRowHeight
+    }
+    val dockPreviewHeight = dockSlotHeightDp(dockIconSizeDp, state.dockLayout, fontScale).dp
     // The preview is visual-only on every interaction surface:
     //   - clearAndSetSemantics on the wrapper strips the cards' descendant
     //     semantics from the MERGED tree, so TalkBack, Switch Access,
@@ -9943,11 +9974,13 @@ private fun SettingsPreview(
         // offers to page a list that will not move — and on the recents row it
         // is the horizontal pair, on the app list and dock the vertical one.
         CompositionLocalProvider(LocalScrollChevronsEnabled provides false) {
-        // Laid out at the width Home gives its cards, then scaled to fit: the
-        // section card is narrower than Home's, and at its own width the app
-        // grid fits fewer icons per row than Home does.
-        val homeCardWidthDp = LocalConfiguration.current.screenWidthDp - 2 * HOME_CONTENT_HORIZONTAL_INSET_DP
-        Column(modifier = Modifier.layoutAtWidthScaledToFit(homeCardWidthDp.dp)) {
+        // Laid out at the width of Home's card content, so a row fits as many
+        // icons as Home's, at full size: the section card's content is a little
+        // narrower, so the preview reaches into its inset to get there (and is
+        // scaled down only if even that is too narrow).
+        val homeContentWidthDp = LocalConfiguration.current.screenWidthDp -
+            2 * (HOME_CONTENT_HORIZONTAL_INSET_DP + SECTION_CARD_PADDING_DP)
+        Column(modifier = Modifier.layoutAtWidthScaledToFit(homeContentWidthDp.dp, bleed = SECTION_CARD_PADDING_DP.dp)) {
             when (part) {
                 SettingsPreviewPart.AppList -> {
                     // The app list as it draws while typing, whatever fills the
@@ -9956,7 +9989,8 @@ private fun SettingsPreview(
                     SettingsPreviewAppsCard(
                         state = state,
                         iconSizeDp = dockIconSizeDp,
-                        modifier = Modifier.height(previewHeight * SETTINGS_APP_LIST_PREVIEW_ROWS),
+                        modifier = Modifier.height(appListPreviewHeight),
+                        onFirstRowHeight = { drawnRowHeightPx = it },
                     )
                 }
                 SettingsPreviewPart.Dock -> {
@@ -10147,8 +10181,6 @@ internal fun selectionHighlightOnColor(): Color =
 private fun isDarkColorScheme(): Boolean =
     MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-private const val SETTINGS_PREVIEW_CARD_CHROME_DP = 40
-
 // Play update badge dot — a "presence" dot (no count or number), matching
 // Android's standard notification dot, scaled down for the smaller
 // search-field gear icon.
@@ -10267,21 +10299,30 @@ private fun settingsSearchValue(target: SettingsSearchTarget, state: LauncherUiS
 }
 
 /**
- * Measures the content at [width], as if it had that much room, then scales it
- * down to the width it is given (never up), keeping its aspect ratio.
+ * Measures the content at [width], as if it had that much room, reaching up to
+ * [bleed] past each side of the width it is given to get it, and scales it down
+ * (never up), keeping its aspect ratio, only if even that is too narrow.
  */
-private fun Modifier.layoutAtWidthScaledToFit(width: Dp): Modifier = layout { measurable, constraints ->
-    val targetPx = width.roundToPx()
-    if (!constraints.hasBoundedWidth || targetPx <= constraints.maxWidth) {
+private fun Modifier.layoutAtWidthScaledToFit(width: Dp, bleed: Dp = 0.dp): Modifier = layout { measurable, constraints ->
+    if (!constraints.hasBoundedWidth) {
         val placeable = measurable.measure(constraints)
         return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
-    val scale = constraints.maxWidth / targetPx.toFloat()
+    val targetPx = width.roundToPx()
+    val roomPx = constraints.maxWidth + 2 * bleed.roundToPx()
+    if (targetPx <= roomPx) {
+        val placeable = measurable.measure(constraints.copy(minWidth = targetPx, maxWidth = targetPx))
+        // Centered on the given width, over its sides when wider.
+        return@layout layout(constraints.maxWidth, placeable.height) {
+            placeable.place((constraints.maxWidth - targetPx) / 2, 0)
+        }
+    }
+    val scale = roomPx / targetPx.toFloat()
     val maxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight / scale).roundToInt() else Constraints.Infinity
     val placeable = measurable.measure(Constraints(minWidth = targetPx, maxWidth = targetPx, maxHeight = maxHeight))
     val height = (placeable.height * scale).roundToInt()
     layout(constraints.maxWidth, height) {
-        placeable.placeWithLayer(0, 0) {
+        placeable.placeWithLayer((constraints.maxWidth - roomPx) / 2, 0) {
             scaleX = scale
             scaleY = scale
             transformOrigin = TransformOrigin(0f, 0f)
