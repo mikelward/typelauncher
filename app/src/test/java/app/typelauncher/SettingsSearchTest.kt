@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,15 +76,49 @@ class SettingsSearchTest {
         composeRule.onNodeWithTag(SETTINGS_SEARCH_RESULTS_TAG).assertDoesNotExist()
     }
 
+    /** How far below the top of the scrolling page (under the chips) [tag] sits, in dp. */
+    private fun dpBelowTheChips(tag: String): Float {
+        val chips = composeRule.onNodeWithTag(SettingsSection.AppList.chipTag).fetchSemanticsNode().boundsInRoot
+        val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        return (node.top - chips.bottom) / composeRule.density.density
+    }
+
     @Test
-    fun aResultScrollsToItsSetting() {
+    fun aResultScrollsItsSettingToTheTop() {
+        show()
+        search("keyboard")
+        result(SettingsSearchTarget.KeyboardAutoShow).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SETTINGS_SEARCH_RESULTS_TAG).assertDoesNotExist()
+        // The switch sits a little below its row's top; the row is at the top.
+        assertTrue(dpBelowTheChips(KEYBOARD_AUTO_SHOW_SWITCH_TAG) in 0f..48f)
+    }
+
+    @Test
+    fun aResultScrollsEvenTheLastSettingToTheTop() {
         show()
         search("analytics")
         result(SettingsSearchTarget.Analytics).performClick()
         composeRule.waitForIdle()
-        // The last row on the page, so it shows only once the page scrolls to it.
-        composeRule.onNodeWithTag(ANALYTICS_SWITCH_TAG).assertIsDisplayed()
-        composeRule.onNodeWithTag(SETTINGS_SEARCH_RESULTS_TAG).assertDoesNotExist()
+        assertTrue(dpBelowTheChips(ANALYTICS_SWITCH_TAG) in 0f..48f)
+    }
+
+    @Test
+    fun aResultForADropdownOpensItsMenu() {
+        show()
+        search("dark")
+        result(SettingsSearchTarget.Theme).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(THEME_MODE_OPTION_DARK_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun aResultForASwitchOpensNoMenu() {
+        show()
+        search("keyboard")
+        result(SettingsSearchTarget.KeyboardAutoShow).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(THEME_MODE_OPTION_DARK_TAG).assertDoesNotExist()
     }
 
     @Test
@@ -94,6 +129,17 @@ class SettingsSearchTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(SETTINGS_KIOSK_SCREEN_TAG).assertIsDisplayed()
         composeRule.onNodeWithTag(KIOSK_DIM_WHEN_IDLE_SWITCH_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun aResultScrollsTheLastSettingOnAShortPageToTheTop() {
+        show(LauncherUiState(isHomeWidgetsShown = true, isKioskMode = true))
+        search("night")
+        result(SettingsSearchTarget.KioskBlankAtNight).performClick()
+        composeRule.waitForIdle()
+        val back = composeRule.onNodeWithTag(SETTINGS_SUBPAGE_BACK_BUTTON_TAG).fetchSemanticsNode().boundsInRoot
+        val row = composeRule.onNodeWithTag(KIOSK_BLANK_AT_NIGHT_SWITCH_TAG).fetchSemanticsNode().boundsInRoot
+        assertTrue((row.top - back.bottom) / composeRule.density.density in 0f..48f)
     }
 
     @Test

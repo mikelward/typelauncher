@@ -8062,6 +8062,7 @@ internal fun SettingsScreen(
     }
     when (subPage) {
         SettingsSubPage.Folders -> {
+            CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
             SettingsSubPageScaffold(
                 title = stringResource(R.string.settings_folders_title),
                 innerPadding = innerPadding,
@@ -8070,7 +8071,6 @@ internal fun SettingsScreen(
                 onBack = { subPage = null },
                 modifier = Modifier.testTag(SETTINGS_FOLDERS_SCREEN_TAG),
             ) {
-                CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
                 SectionCard {
                     FoldersSettingsRows(
                         state = state,
@@ -8090,6 +8090,7 @@ internal fun SettingsScreen(
             return
         }
         SettingsSubPage.Kiosk -> {
+            CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
             SettingsSubPageScaffold(
                 title = stringResource(R.string.settings_kiosk_mode_title),
                 innerPadding = innerPadding,
@@ -8098,7 +8099,6 @@ internal fun SettingsScreen(
                 onBack = { subPage = null },
                 modifier = Modifier.testTag(SETTINGS_KIOSK_SCREEN_TAG),
             ) {
-                CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
                 SectionCard {
                     KioskSettingsRows(
                         isKioskMode = state.isKioskMode,
@@ -8339,7 +8339,7 @@ internal fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(settingsScrollState)
+                    .settingsSearchVerticalScroll(settingsScrollState)
                     .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp)
                     .testTag(SETTINGS_SCREEN_TAG),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -8913,6 +8913,7 @@ private fun AppListLayoutDropdown(
     onLayoutChanged: (AppListLayout) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.AppListStyle) { expanded = true }
     val selectedLabelRes = when (selected) {
         AppListLayout.NameBeside -> R.string.settings_app_list_layout_option_name_beside
         AppListLayout.NameBelow -> R.string.settings_app_list_layout_option_name_below
@@ -8968,6 +8969,7 @@ private fun DockLayoutDropdown(
     onLayoutChanged: (DockLayout) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.DockStyle) { expanded = true }
     val selectedLabelRes = when (selected) {
         DockLayout.IconOnly -> R.string.settings_app_list_layout_option_icon_only
         DockLayout.TitleBelow -> R.string.settings_app_list_layout_option_name_below
@@ -9014,6 +9016,7 @@ private fun SearchBarPositionDropdown(
     onPositionChanged: (SearchBarPosition) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.SearchBar) { expanded = true }
     fun labelRes(position: SearchBarPosition) = when (position) {
         SearchBarPosition.Top -> R.string.settings_search_bar_position_option_top
         SearchBarPosition.Bottom -> R.string.settings_search_bar_position_option_bottom
@@ -9053,6 +9056,7 @@ private fun LandscapeDockPositionDropdown(
     onPositionChanged: (LandscapeDockPosition) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.LandscapeDock) { expanded = true }
     fun labelRes(position: LandscapeDockPosition) = when (position) {
         LandscapeDockPosition.Bottom -> R.string.settings_landscape_dock_position_option_bottom
         LandscapeDockPosition.Right -> R.string.settings_landscape_dock_position_option_right
@@ -9098,6 +9102,7 @@ private fun AppListSortOrderDropdown(
     onSortOrderChanged: (AppListSortOrder) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.SortApps) { expanded = true }
     val selectedLabelRes = when (selected) {
         AppListSortOrder.Usage -> R.string.settings_app_list_sort_option_usage
         AppListSortOrder.UsageReversed -> R.string.settings_app_list_sort_option_usage_reversed
@@ -9208,6 +9213,7 @@ private fun ThemeModeDropdown(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.Theme) { expanded = true }
     val selectedLabelRes = selected.labelRes()
     Box(modifier) {
         TextButton(
@@ -9246,6 +9252,7 @@ private fun CallMethodDropdown(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.CallUsing) { expanded = true }
     Box(modifier) {
         TextButton(
             onClick = { expanded = true },
@@ -9310,6 +9317,7 @@ private fun IconShapeDropdown(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.IconShape) { expanded = true }
     Box(modifier) {
         TextButton(
             onClick = { expanded = true },
@@ -9361,6 +9369,7 @@ private fun IconThemeDropdown(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.IconTheme) { expanded = true }
     Box(modifier) {
         TextButton(
             onClick = { expanded = true },
