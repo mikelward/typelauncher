@@ -113,6 +113,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,6 +137,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -7324,6 +7327,87 @@ private fun DockAddButton(
 }
 
 /**
+ * The Folders page in Settings: the switch, editing and restoring folders, and
+ * both ways of sorting apps into them, which show only with folders on.
+ */
+@Composable
+private fun FoldersSettingsRows(
+    state: LauncherUiState,
+    onAppFoldersEnabledChanged: (Boolean) -> Unit,
+    onAiSortEnabledChanged: (Boolean) -> Unit,
+    onResortAppsWithAi: () -> Unit,
+    playSortActions: PlaySortActions,
+    onRestoreAppFolders: () -> Unit,
+    onNewAppFolder: (String, FolderIcon) -> Unit,
+    onEditAppFolder: (AppFolderDef, String, FolderIcon) -> Unit,
+    onDeleteAppFolder: (AppFolderDef) -> Unit,
+    onMergeAppFolder: (AppFolderDef, AppFolderDef) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(
+            stringResource(R.string.settings_app_folders_title),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Switch(
+            checked = state.isAppFoldersEnabled,
+            onCheckedChange = onAppFoldersEnabledChanged,
+            modifier = Modifier.testTag(APP_FOLDERS_SWITCH_TAG),
+        )
+    }
+    if (state.isAppFoldersEnabled) {
+        var editingFolders by rememberSaveable { mutableStateOf(false) }
+        TextButton(
+            onClick = { editingFolders = true },
+            modifier = Modifier.testTag(APP_FOLDERS_EDIT_TAG),
+        ) {
+            Text(stringResource(R.string.settings_app_folders_edit))
+        }
+        if (editingFolders) {
+            val menu = AppFolderMenu(
+                folders = state.appFolders,
+                folderOf = { null },
+                onMove = { _, _ -> },
+                onCreate = { _, _, _ -> },
+                onEdit = onEditAppFolder,
+                onDelete = onDeleteAppFolder,
+                onMerge = onMergeAppFolder,
+            )
+            CompositionLocalProvider(LocalAppFolderMenu provides menu) {
+                EditAppFoldersDialog(
+                    folders = state.appFolders,
+                    onCreate = onNewAppFolder,
+                    onDismiss = { editingFolders = false },
+                )
+            }
+        }
+    }
+    if (state.isAppFoldersEnabled && state.hasDeletedAppFolders) {
+        TextButton(
+            onClick = onRestoreAppFolders,
+            modifier = Modifier.testTag(APP_FOLDERS_RESTORE_TAG),
+        ) {
+            Text(stringResource(R.string.settings_app_folders_restore))
+        }
+    }
+    // Only where the phone has AICore, and only with folders on,
+    // since sorting is into those folders.
+    if (state.isAppFoldersEnabled && state.isAiSortSupported) {
+        AiSortSettingsRows(
+            isEnabled = state.isAiSortEnabled,
+            progress = state.aiSort,
+            onEnabledChanged = onAiSortEnabledChanged,
+            onResort = onResortAppsWithAi,
+        )
+    }
+    if (state.isAppFoldersEnabled) PlaySortSettingsRows(state.playSort, playSortActions)
+}
+
+/**
  * "Show work dock" settings row. Visible whenever a managed profile is
  * present on the device (`isWorkProfileConfigured`). The switch is only
  * interactable when the profile is currently unpaused — tapping or
@@ -7452,24 +7536,7 @@ internal fun HomeWidgetsSettingsRows(
     onEditHomeWidgets: () -> Unit,
     isKioskMode: Boolean = false,
     onKioskModeChanged: (Boolean) -> Unit = {},
-    isKioskLock: Boolean = false,
-    onKioskLockChanged: (Boolean) -> Unit = {},
-    isKioskDimWhenIdle: Boolean = false,
-    onKioskDimWhenIdleChanged: (Boolean) -> Unit = {},
-    isKioskBlankAtNight: Boolean = false,
-    onKioskBlankAtNightChanged: (Boolean) -> Unit = {},
-    isKioskBlankWhenIdle: Boolean = false,
-    onKioskBlankWhenIdleChanged: (Boolean) -> Unit = {},
-    kioskBlankStartMinutes: Int = KIOSK_BLANK_DEFAULT_START_MINUTES,
-    kioskBlankEndMinutes: Int = KIOSK_BLANK_DEFAULT_END_MINUTES,
-    onKioskBlankWindowChanged: (startMinutes: Int, endMinutes: Int) -> Unit = { _, _ -> },
-    isKioskWakeOnLight: Boolean = false,
-    onKioskWakeOnLightChanged: (Boolean) -> Unit = {},
-    kioskLightWakeLux: Float = KIOSK_LIGHT_WAKE_DEFAULT_LUX,
-    onKioskLightWakeLuxChanged: (Float) -> Unit = {},
-    // Test seam: the light sensor's live reading. Only read while the light
-    // level row shows, so the sensor runs only then.
-    kioskLightReading: @Composable () -> KioskLightReading = { rememberKioskLightReading().value },
+    onOpenKioskSettings: () -> Unit = {},
 ) {
     val editDescription = stringResource(R.string.settings_home_widgets_edit_button_description)
     val context = LocalContext.current
@@ -7526,8 +7593,69 @@ internal fun HomeWidgetsSettingsRows(
             }
         }
         // Kiosk mode turns Home into a display of these widgets, so it only
-        // exists while they are on.
-        val exitHint = stringResource(R.string.kiosk_mode_hold_hint)
+        // exists while they are on. Its switches have a page of their own:
+        // they matter only to the few who use it, and there are seven.
+        SettingsNavRow(
+            title = stringResource(R.string.settings_kiosk_mode_title),
+            summary = stringResource(if (isKioskMode) R.string.settings_state_on else R.string.settings_state_off),
+            onClick = onOpenKioskSettings,
+            modifier = Modifier.testTag(SETTINGS_KIOSK_ROW_TAG),
+        )
+    }
+}
+
+/**
+ * Kiosk mode's page in Settings: the switch itself and, while it is on, how
+ * the display locks, wakes and blanks.
+ */
+@Composable
+internal fun KioskSettingsRows(
+    isKioskMode: Boolean,
+    onKioskModeChanged: (Boolean) -> Unit,
+    isKioskLock: Boolean = false,
+    onKioskLockChanged: (Boolean) -> Unit = {},
+    isKioskDimWhenIdle: Boolean = false,
+    onKioskDimWhenIdleChanged: (Boolean) -> Unit = {},
+    isKioskBlankAtNight: Boolean = false,
+    onKioskBlankAtNightChanged: (Boolean) -> Unit = {},
+    isKioskBlankWhenIdle: Boolean = false,
+    onKioskBlankWhenIdleChanged: (Boolean) -> Unit = {},
+    kioskBlankStartMinutes: Int = KIOSK_BLANK_DEFAULT_START_MINUTES,
+    kioskBlankEndMinutes: Int = KIOSK_BLANK_DEFAULT_END_MINUTES,
+    onKioskBlankWindowChanged: (startMinutes: Int, endMinutes: Int) -> Unit = { _, _ -> },
+    isKioskWakeOnLight: Boolean = false,
+    onKioskWakeOnLightChanged: (Boolean) -> Unit = {},
+    kioskLightWakeLux: Float = KIOSK_LIGHT_WAKE_DEFAULT_LUX,
+    onKioskLightWakeLuxChanged: (Float) -> Unit = {},
+    // Test seam: the light sensor's live reading. Only read while the light
+    // level row shows, so the sensor runs only then.
+    kioskLightReading: @Composable () -> KioskLightReading = { rememberKioskLightReading().value },
+) {
+    val context = LocalContext.current
+    val exitHint = stringResource(R.string.kiosk_mode_hold_hint)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.settings_kiosk_mode_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        Switch(
+            checked = isKioskMode,
+            onCheckedChange = { enabled ->
+                onKioskModeChanged(enabled)
+                // The display has no visible way out, so say once how to
+                // leave it before it takes over.
+                if (enabled) Toast.makeText(context, exitHint, Toast.LENGTH_LONG).show()
+            },
+            modifier = Modifier.testTag(KIOSK_MODE_SWITCH_TAG),
+        )
+    }
+    if (isKioskMode) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -7535,132 +7663,108 @@ internal fun HomeWidgetsSettingsRows(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    stringResource(R.string.settings_kiosk_mode_title),
+                    stringResource(R.string.settings_kiosk_lock_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            // Turning it on asks for the device admin grant first
+            // (MainActivity); the switch flips only once that is held.
+            Switch(
+                checked = isKioskLock,
+                onCheckedChange = onKioskLockChanged,
+                modifier = Modifier.testTag(KIOSK_LOCK_SWITCH_TAG),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_kiosk_dim_when_idle_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            // Turning it on asks for the camera first (MainActivity); the
+            // switch flips only once that is granted.
+            Switch(
+                checked = isKioskDimWhenIdle,
+                onCheckedChange = onKioskDimWhenIdleChanged,
+                modifier = Modifier.testTag(KIOSK_DIM_WHEN_IDLE_SWITCH_TAG),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_kiosk_wake_on_light_title),
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
             Switch(
-                checked = isKioskMode,
-                onCheckedChange = { enabled ->
-                    onKioskModeChanged(enabled)
-                    // The display has no visible way out, so say once how to
-                    // leave it before it takes over.
-                    if (enabled) Toast.makeText(context, exitHint, Toast.LENGTH_LONG).show()
-                },
-                modifier = Modifier.testTag(KIOSK_MODE_SWITCH_TAG),
+                checked = isKioskWakeOnLight,
+                onCheckedChange = onKioskWakeOnLightChanged,
+                modifier = Modifier.testTag(KIOSK_WAKE_ON_LIGHT_SWITCH_TAG),
             )
         }
-        if (isKioskMode) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_kiosk_lock_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                // Turning it on asks for the device admin grant first
-                // (MainActivity); the switch flips only once that is held.
-                Switch(
-                    checked = isKioskLock,
-                    onCheckedChange = onKioskLockChanged,
-                    modifier = Modifier.testTag(KIOSK_LOCK_SWITCH_TAG),
+        if (isKioskWakeOnLight) {
+            KioskLightLevelRows(
+                lux = kioskLightWakeLux,
+                onLuxChanged = onKioskLightWakeLuxChanged,
+                reading = kioskLightReading(),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_kiosk_blank_when_idle_title),
+                    style = MaterialTheme.typography.titleMedium,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_kiosk_dim_when_idle_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                // Turning it on asks for the camera first (MainActivity); the
-                // switch flips only once that is granted.
-                Switch(
-                    checked = isKioskDimWhenIdle,
-                    onCheckedChange = onKioskDimWhenIdleChanged,
-                    modifier = Modifier.testTag(KIOSK_DIM_WHEN_IDLE_SWITCH_TAG),
+            Switch(
+                checked = isKioskBlankWhenIdle,
+                onCheckedChange = onKioskBlankWhenIdleChanged,
+                modifier = Modifier.testTag(KIOSK_BLANK_WHEN_IDLE_SWITCH_TAG),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_kiosk_blank_at_night_title),
+                    style = MaterialTheme.typography.titleMedium,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_kiosk_wake_on_light_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                Switch(
-                    checked = isKioskWakeOnLight,
-                    onCheckedChange = onKioskWakeOnLightChanged,
-                    modifier = Modifier.testTag(KIOSK_WAKE_ON_LIGHT_SWITCH_TAG),
-                )
-            }
-            if (isKioskWakeOnLight) {
-                KioskLightLevelRows(
-                    lux = kioskLightWakeLux,
-                    onLuxChanged = onKioskLightWakeLuxChanged,
-                    reading = kioskLightReading(),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_kiosk_blank_when_idle_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                Switch(
-                    checked = isKioskBlankWhenIdle,
-                    onCheckedChange = onKioskBlankWhenIdleChanged,
-                    modifier = Modifier.testTag(KIOSK_BLANK_WHEN_IDLE_SWITCH_TAG),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_kiosk_blank_at_night_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                Switch(
-                    checked = isKioskBlankAtNight,
-                    onCheckedChange = onKioskBlankAtNightChanged,
-                    modifier = Modifier.testTag(KIOSK_BLANK_AT_NIGHT_SWITCH_TAG),
-                )
-            }
-            if (isKioskBlankAtNight) {
-                KioskBlankTimeRow(
-                    label = stringResource(R.string.settings_kiosk_blank_from),
-                    minutes = kioskBlankStartMinutes,
-                    onMinutesChanged = { onKioskBlankWindowChanged(it, kioskBlankEndMinutes) },
-                    modifier = Modifier.testTag(KIOSK_BLANK_START_TAG),
-                )
-                KioskBlankTimeRow(
-                    label = stringResource(R.string.settings_kiosk_blank_until),
-                    minutes = kioskBlankEndMinutes,
-                    onMinutesChanged = { onKioskBlankWindowChanged(kioskBlankStartMinutes, it) },
-                    modifier = Modifier.testTag(KIOSK_BLANK_END_TAG),
-                )
-            }
+            Switch(
+                checked = isKioskBlankAtNight,
+                onCheckedChange = onKioskBlankAtNightChanged,
+                modifier = Modifier.testTag(KIOSK_BLANK_AT_NIGHT_SWITCH_TAG),
+            )
+        }
+        if (isKioskBlankAtNight) {
+            KioskBlankTimeRow(
+                label = stringResource(R.string.settings_kiosk_blank_from),
+                minutes = kioskBlankStartMinutes,
+                onMinutesChanged = { onKioskBlankWindowChanged(it, kioskBlankEndMinutes) },
+                modifier = Modifier.testTag(KIOSK_BLANK_START_TAG),
+            )
+            KioskBlankTimeRow(
+                label = stringResource(R.string.settings_kiosk_blank_until),
+                minutes = kioskBlankEndMinutes,
+                onMinutesChanged = { onKioskBlankWindowChanged(kioskBlankStartMinutes, it) },
+                modifier = Modifier.testTag(KIOSK_BLANK_END_TAG),
+            )
         }
     }
 }
@@ -7860,8 +7964,8 @@ internal fun SettingsScreen(
     // With "Show wallpaper" on, Settings adopts Home's backdrop model wholesale:
     // the page background is simply transparent, so the composited
     // `FLAG_SHOW_WALLPAPER` wallpaper shows through everywhere the opaque cards
-    // and buttons don't cover — the page margins, the gaps between cards, and
-    // the preview's wallpaper slot. This is the exact absence-of-drawing reveal
+    // and buttons don't cover — the page margins and the gaps between cards.
+    // This is the exact absence-of-drawing reveal
     // Home's slot uses (the wallpaper can only be revealed, never drawn: its
     // bitmap is off-limits on API 34+), and it is the only mechanism verified
     // working on-device. Two scoped-cutout variants were tried and both left
@@ -7931,524 +8035,614 @@ internal fun SettingsScreen(
     // that to the one flip the chevrons actually care about — and the lambdas
     // keep even that read inside the two icons rather than in the scope holding
     // the whole page.
+    val pageBackground = if (state.isWallpaperShown) Color.Transparent else settingsBackgroundColor
+    // Folders and kiosk mode open as pages of their own, in place of this one,
+    // like Licenses. Saved so a rotation keeps the page.
+    // Held above the page switch, so Back from a page returns to the row that
+    // opened it rather than to the top.
     val settingsScrollState = rememberScrollState()
+    var subPage by rememberSaveable { mutableStateOf<SettingsSubPage?>(null) }
+    when (subPage) {
+        SettingsSubPage.Folders -> {
+            SettingsSubPageScaffold(
+                title = stringResource(R.string.settings_folders_title),
+                innerPadding = innerPadding,
+                background = pageBackground,
+                titleColor = bareTextColor,
+                onBack = { subPage = null },
+                modifier = Modifier.testTag(SETTINGS_FOLDERS_SCREEN_TAG),
+            ) {
+                SectionCard {
+                    FoldersSettingsRows(
+                        state = state,
+                        onAppFoldersEnabledChanged = onAppFoldersEnabledChanged,
+                        onAiSortEnabledChanged = onAiSortEnabledChanged,
+                        onResortAppsWithAi = onResortAppsWithAi,
+                        playSortActions = playSortActions,
+                        onRestoreAppFolders = onRestoreAppFolders,
+                        onNewAppFolder = onNewAppFolder,
+                        onEditAppFolder = onEditAppFolder,
+                        onDeleteAppFolder = onDeleteAppFolder,
+                        onMergeAppFolder = onMergeAppFolder,
+                    )
+                }
+            }
+            return
+        }
+        SettingsSubPage.Kiosk -> {
+            SettingsSubPageScaffold(
+                title = stringResource(R.string.settings_kiosk_mode_title),
+                innerPadding = innerPadding,
+                background = pageBackground,
+                titleColor = bareTextColor,
+                onBack = { subPage = null },
+                modifier = Modifier.testTag(SETTINGS_KIOSK_SCREEN_TAG),
+            ) {
+                SectionCard {
+                    KioskSettingsRows(
+                        isKioskMode = state.isKioskMode,
+                        onKioskModeChanged = onKioskModeChanged,
+                        isKioskLock = state.isKioskLock,
+                        onKioskLockChanged = onKioskLockChanged,
+                        isKioskDimWhenIdle = state.isKioskDimWhenIdle,
+                        onKioskDimWhenIdleChanged = onKioskDimWhenIdleChanged,
+                        isKioskBlankAtNight = state.isKioskBlankAtNight,
+                        onKioskBlankAtNightChanged = onKioskBlankAtNightChanged,
+                        isKioskBlankWhenIdle = state.isKioskBlankWhenIdle,
+                        onKioskBlankWhenIdleChanged = onKioskBlankWhenIdleChanged,
+                        kioskBlankStartMinutes = state.kioskBlankStartMinutes,
+                        kioskBlankEndMinutes = state.kioskBlankEndMinutes,
+                        onKioskBlankWindowChanged = onKioskBlankWindowChanged,
+                        isKioskWakeOnLight = state.isKioskWakeOnLight,
+                        onKioskWakeOnLightChanged = onKioskWakeOnLightChanged,
+                        kioskLightWakeLux = state.kioskLightWakeLux,
+                        onKioskLightWakeLuxChanged = onKioskLightWakeLuxChanged,
+                    )
+                }
+            }
+            return
+        }
+        null -> Unit
+    }
+    // Settings is a long page on every device, and its last visible row used to
+    // sit flush against the bottom edge with nothing to say more followed. Same
+    // top/bottom chevrons the apps list, the open dock folder, and the recents
+    // row use: shown only while there is more to scroll to in that direction,
+    // and a tap pages by one viewport.
+    //
+    // derivedStateOf: `ScrollState`'s two properties are plain comparisons
+    // against `value`, so reading either subscribes to the scroll offset itself
+    // and invalidates on every frame of a drag or fling. Deriving them collapses
+    // that to the one flip the chevrons actually care about — and the lambdas
+    // keep even that read inside the two icons rather than in the scope holding
+    // the whole page.
     val canScrollUp = remember(settingsScrollState) {
         derivedStateOf { settingsScrollState.canScrollBackward }
     }
     val canScrollDown = remember(settingsScrollState) {
         derivedStateOf { settingsScrollState.canScrollForward }
     }
-    AppListOverflowChevronBox(
-        canScrollUp = { canScrollUp.value },
-        canScrollDown = { canScrollDown.value },
-        // No fresh-load gate here: unlike the apps list, Settings' content is
-        // present from the first composition, so the chevrons are correct as
-        // soon as the page measures.
-        chevronsReady = true,
-        topChevronContentDescription = stringResource(R.string.scroll_up_for_more_hint),
-        bottomChevronContentDescription = stringResource(R.string.scroll_down_for_more_hint),
-        // Indicators, not controls. The apps list can page on tap because its
-        // band sits outside the list, on page background; Settings has no such
-        // band — see `chevronEdgeOffset` below — so a tap target here would
-        // overlay the page's own content and swallow presses meant for it,
-        // including the full-width buttons whose center is exactly where the
-        // chevron sits. Signalling that the page scrolls is the job; paging is
-        // the apps list's bonus, not this one's.
-        onScrollPageUp = null,
-        onScrollPageDown = null,
-        topChevronTestTag = SETTINGS_SCROLL_TOP_CHEVRON_TAG,
-        bottomChevronTestTag = SETTINGS_SCROLL_BOTTOM_CHEVRON_TAG,
+    // Where each section's header sits in the scrolling column, for the
+    // quick-nav chips: a tap scrolls there, and scrolling selects the chip of
+    // the section on screen.
+    val sectionOffsets = remember { mutableStateMapOf<SettingsSection, Int>() }
+    val density = LocalDensity.current
+    val sectionSlackPx = with(density) { 16.dp.roundToPx() }
+    // The section a chip tap asked for, held until the user scrolls by hand:
+    // near the bottom of the page a short section can't scroll up to the top,
+    // so the position alone would select the one below it.
+    var jumpTarget by remember { mutableStateOf<SettingsSection?>(null) }
+    var jumping by remember { mutableStateOf(false) }
+    LaunchedEffect(settingsScrollState) {
+        snapshotFlow { settingsScrollState.isScrollInProgress }
+            .collect { inProgress -> if (inProgress && !jumping) jumpTarget = null }
+    }
+    val scrolledSection by remember(settingsScrollState) {
+        derivedStateOf {
+            currentSettingsSection(
+                headerOffsets = sectionOffsets,
+                scrollPosition = settingsScrollState.value,
+                slackPx = sectionSlackPx,
+                canScrollForward = settingsScrollState.canScrollForward,
+            )
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val sectionHeaderColor = if (state.isWallpaperShown) bareTextColor else MaterialTheme.colorScheme.primary
+    fun recordSectionOffset(section: SettingsSection) = Modifier.onPlaced { coordinates ->
+        sectionOffsets[section] = coordinates.positionInParent().y.roundToInt()
+    }
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                if (state.isWallpaperShown) Color.Transparent else settingsBackgroundColor,
-            )
+            .background(pageBackground)
             .padding(innerPadding),
-        // Chevrons inside the viewport's edges rather than hanging outside them.
-        // The apps list can overhang because its band is page background around
-        // a card; Settings scrolls to the window edge, where the only thing
-        // beyond is the system bars — which eat the tap and clip the icon away
-        // wherever the inset is shorter than the overhang. Reserving a band by
-        // padding the page instead would cost 36dp of a page that is already
-        // long enough to need this affordance in the first place, so the icons
-        // ride just inside the edge. They overlap the page's own content there,
-        // which is safe on this page and not in the apps list: a Settings row
-        // puts its control on the right and nothing in the horizontal center,
-        // where the chevron sits, whereas every apps-list row is a launch
-        // target across its full width.
-        chevronEdgeOffset = 0.dp,
     ) {
-        Column(
+        // The title and the chips stay put while the page scrolls under them,
+        // so the chips are always there to jump with.
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(settingsScrollState)
-                // Asymmetric top (8) vs bottom (16): the header row below leads with
-                // a Material Button whose own content padding already adds optical
-                // top space, so a full 16dp here would sit the header too low; the
-                // bottom keeps the standard 16dp before the scroll ends.
-                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp)
-                .testTag(SETTINGS_SCREEN_TAG),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .fillMaxWidth()
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(SETTINGS_TITLE_TAG),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = bareTextColor,
-                )
-                SettingsOverflowMenu(
-                    onOpenLauncherAppInfo = onOpenLauncherAppInfo,
-                    onOpenLicenses = { licensesVisible = true },
-                    iconTint = bareTextColor,
-                )
-                Button(
-                    onClick = onCloseSettings,
-                    modifier = Modifier.testTag(SETTINGS_DONE_BUTTON_TAG),
-                ) {
-                    Text(stringResource(R.string.settings_done_button))
-                }
-            }
-            if (showCrashBanner) {
-                CrashBannerCard(
-                    onShare = onShareCrash,
-                    onDismiss = onDismissCrash,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            // Below the crash prompt: that one is about something that already
-            // went wrong and may cost the user a fix if they miss it, while this
-            // is a standing question whose unanswered state is already the safe
-            // one. Both answers route through the same callback the Analytics
-            // switch uses, so the durable opt-out transaction runs either way.
-            if (state.isTelemetryConsentPending) {
-                TelemetryConsentCard(
-                    onAllow = { onTelemetryEnabledChanged(true) },
-                    onDeny = { onTelemetryEnabledChanged(false) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            SettingsBuildBannerSlot(
-                playUpdate = state.playUpdate,
-                playUpdateRestartFailed = state.playUpdateRestartFailed,
-                buildSourceInfo = rememberBuildSourceInfo(),
-                onOpenPlayUpdate = onOpenPlayUpdate,
-                onCompletePlayUpdate = onCompletePlayUpdate,
-                onDismissPlayUpdate = onDismissPlayUpdate,
+            Text(
+                text = stringResource(R.string.settings_title),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(SETTINGS_TITLE_TAG),
+                style = MaterialTheme.typography.headlineSmall,
+                color = bareTextColor,
+            )
+            SettingsOverflowMenu(
+                onOpenLauncherAppInfo = onOpenLauncherAppInfo,
+                onOpenLicenses = { licensesVisible = true },
+                iconTint = bareTextColor,
             )
             Button(
-                onClick = onRequestDefaultLauncher,
-                enabled = !state.isDefaultLauncher,
-                // Material's default disabled colors are translucent (12% fill /
-                // 38% text over the page surface), which reads fine on an opaque
-                // page but all but vanishes over the wallpaper backdrop. Give the
-                // disabled "Already default launcher" state an opaque surface so
-                // it stays readable on any wallpaper — consistent with the opaque
-                // cards around it, and unchanged in meaning (still visibly muted
-                // next to the filled enabled buttons).
-                colors = ButtonDefaults.buttonColors(
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(DEFAULT_LAUNCHER_BUTTON_TAG),
+                onClick = onCloseSettings,
+                modifier = Modifier.testTag(SETTINGS_DONE_BUTTON_TAG),
             ) {
-                Text(
-                    stringResource(
-                        if (state.isDefaultLauncher) R.string.settings_already_default_launcher_button
-                        else R.string.settings_default_launcher_button,
-                    ),
-                )
+                Text(stringResource(R.string.settings_done_button))
             }
-            SectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.settings_app_list_layout_title), style = MaterialTheme.typography.titleMedium)
+        }
+        SettingsQuickNav(
+            selected = jumpTarget ?: scrolledSection,
+            onSectionClick = { section ->
+                jumpTarget = section
+                val offset = sectionOffsets[section] ?: return@SettingsQuickNav
+                scope.launch {
+                    jumping = true
+                    try {
+                        settingsScrollState.animateScrollTo(offset)
+                    } finally {
+                        jumping = false
                     }
-                    AppListLayoutDropdown(
-                        selected = state.appListLayout,
-                        onLayoutChanged = onAppListLayoutChanged,
+                }
+            },
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        AppListOverflowChevronBox(
+            canScrollUp = { canScrollUp.value },
+            canScrollDown = { canScrollDown.value },
+            // No fresh-load gate here: unlike the apps list, Settings' content is
+            // present from the first composition, so the chevrons are correct as
+            // soon as the page measures.
+            chevronsReady = true,
+            topChevronContentDescription = stringResource(R.string.scroll_up_for_more_hint),
+            bottomChevronContentDescription = stringResource(R.string.scroll_down_for_more_hint),
+            // Indicators, not controls. The apps list can page on tap because its
+            // band sits outside the list, on page background; Settings has no such
+            // band — see `chevronEdgeOffset` below — so a tap target here would
+            // overlay the page's own content and swallow presses meant for it,
+            // including the full-width buttons whose center is exactly where the
+            // chevron sits. Signalling that the page scrolls is the job; paging is
+            // the apps list's bonus, not this one's.
+            onScrollPageUp = null,
+            onScrollPageDown = null,
+            topChevronTestTag = SETTINGS_SCROLL_TOP_CHEVRON_TAG,
+            bottomChevronTestTag = SETTINGS_SCROLL_BOTTOM_CHEVRON_TAG,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            // Chevrons inside the viewport's edges rather than hanging outside them.
+            // The apps list can overhang because its band is page background around
+            // a card; Settings scrolls to the window edge, where the only thing
+            // beyond is the system bars — which eat the tap and clip the icon away
+            // wherever the inset is shorter than the overhang. Reserving a band by
+            // padding the page instead would cost 36dp of a page that is already
+            // long enough to need this affordance in the first place, so the icons
+            // ride just inside the edge. They overlap the page's own content there,
+            // which is safe on this page and not in the apps list: a Settings row
+            // puts its control on the right and nothing in the horizontal center,
+            // where the chevron sits, whereas every apps-list row is a launch
+            // target across its full width.
+            chevronEdgeOffset = 0.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(settingsScrollState)
+                    .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp)
+                    .testTag(SETTINGS_SCREEN_TAG),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                if (showCrashBanner) {
+                    CrashBannerCard(
+                        onShare = onShareCrash,
+                        onDismiss = onDismissCrash,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_app_list_sort_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    AppListSortOrderDropdown(
-                        selected = state.appListSortOrder,
-                        onSortOrderChanged = onAppListSortOrderChanged,
+                // Below the crash prompt: that one is about something that already
+                // went wrong and may cost the user a fix if they miss it, while this
+                // is a standing question whose unanswered state is already the safe
+                // one. Both answers route through the same callback the Analytics
+                // switch uses, so the durable opt-out transaction runs either way.
+                if (state.isTelemetryConsentPending) {
+                    TelemetryConsentCard(
+                        onAllow = { onTelemetryEnabledChanged(true) },
+                        onDeny = { onTelemetryEnabledChanged(false) },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                // Beside "Sort apps by" because the strip only shows under a
-                // name sort; the switch stays live under a usage sort (so it can
-                // be set first), with a line saying when it applies.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_letter_strip_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        if (!state.appListSortOrder.isAlphabetical) {
-                            Text(
-                                stringResource(R.string.settings_letter_strip_needs_name_sort),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = state.isLetterStripEnabled,
-                        onCheckedChange = onLetterStripEnabledChanged,
-                        modifier = Modifier.testTag(LETTER_STRIP_SWITCH_TAG),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                SettingsBuildBannerSlot(
+                    playUpdate = state.playUpdate,
+                    playUpdateRestartFailed = state.playUpdateRestartFailed,
+                    buildSourceInfo = rememberBuildSourceInfo(),
+                    onOpenPlayUpdate = onOpenPlayUpdate,
+                    onCompletePlayUpdate = onCompletePlayUpdate,
+                    onDismissPlayUpdate = onDismissPlayUpdate,
+                )
+                Button(
+                    onClick = onRequestDefaultLauncher,
+                    enabled = !state.isDefaultLauncher,
+                    // Material's default disabled colors are translucent (12% fill /
+                    // 38% text over the page surface), which reads fine on an opaque
+                    // page but all but vanishes over the wallpaper backdrop. Give the
+                    // disabled "Already default launcher" state an opaque surface so
+                    // it stays readable on any wallpaper — consistent with the opaque
+                    // cards around it, and unchanged in meaning (still visibly muted
+                    // next to the filled enabled buttons).
+                    colors = ButtonDefaults.buttonColors(
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag(DEFAULT_LAUNCHER_BUTTON_TAG),
                 ) {
                     Text(
-                        stringResource(R.string.settings_app_folders_title),
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Switch(
-                        checked = state.isAppFoldersEnabled,
-                        onCheckedChange = onAppFoldersEnabledChanged,
-                        modifier = Modifier.testTag(APP_FOLDERS_SWITCH_TAG),
+                        stringResource(
+                            if (state.isDefaultLauncher) R.string.settings_already_default_launcher_button
+                            else R.string.settings_default_launcher_button,
+                        ),
                     )
                 }
-                if (state.isAppFoldersEnabled) {
-                    var editingFolders by rememberSaveable { mutableStateOf(false) }
-                    TextButton(
-                        onClick = { editingFolders = true },
-                        modifier = Modifier.testTag(APP_FOLDERS_EDIT_TAG),
+                SettingsSectionHeader(SettingsSection.AppList, sectionHeaderColor, recordSectionOffset(SettingsSection.AppList))
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        Text(stringResource(R.string.settings_app_folders_edit))
-                    }
-                    if (editingFolders) {
-                        val menu = AppFolderMenu(
-                            folders = state.appFolders,
-                            folderOf = { null },
-                            onMove = { _, _ -> },
-                            onCreate = { _, _, _ -> },
-                            onEdit = onEditAppFolder,
-                            onDelete = onDeleteAppFolder,
-                            onMerge = onMergeAppFolder,
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_app_list_layout_title), style = MaterialTheme.typography.titleMedium)
+                        }
+                        AppListLayoutDropdown(
+                            selected = state.appListLayout,
+                            onLayoutChanged = onAppListLayoutChanged,
                         )
-                        CompositionLocalProvider(LocalAppFolderMenu provides menu) {
-                            EditAppFoldersDialog(
-                                folders = state.appFolders,
-                                onCreate = onNewAppFolder,
-                                onDismiss = { editingFolders = false },
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_app_list_sort_title),
+                                style = MaterialTheme.typography.titleMedium,
                             )
                         }
+                        AppListSortOrderDropdown(
+                            selected = state.appListSortOrder,
+                            onSortOrderChanged = onAppListSortOrderChanged,
+                        )
                     }
-                }
-                if (state.isAppFoldersEnabled && state.hasDeletedAppFolders) {
-                    TextButton(
-                        onClick = onRestoreAppFolders,
-                        modifier = Modifier.testTag(APP_FOLDERS_RESTORE_TAG),
+                    // Beside "Sort apps by" because the strip only shows under a
+                    // name sort; the switch stays live under a usage sort (so it can
+                    // be set first), with a line saying when it applies.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        Text(stringResource(R.string.settings_app_folders_restore))
-                    }
-                }
-                // Only where the phone has AICore, and only with folders on,
-                // since sorting is into those folders.
-                if (state.isAppFoldersEnabled && state.isAiSortSupported) {
-                    AiSortSettingsRows(
-                        isEnabled = state.isAiSortEnabled,
-                        progress = state.aiSort,
-                        onEnabledChanged = onAiSortEnabledChanged,
-                        onResort = onResortAppsWithAi,
-                    )
-                }
-                if (state.isAppFoldersEnabled) PlaySortSettingsRows(state.playSort, playSortActions)
-                Text(
-                    text = stringResource(R.string.settings_dock_icon_count_label, dockIconCount),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Slider(
-                    value = dockIconCount.toFloat(),
-                    onValueChange = { value -> onDockVisibleIconCountChanged(value.roundToInt()) },
-                    valueRange = slotCountRange.first.toFloat()..slotCountRange.last.toFloat(),
-                    steps = (slotCountRange.last - slotCountRange.first - 1).coerceAtLeast(0),
-                    modifier = Modifier.testTag(DOCK_ICON_COUNT_SLIDER_TAG),
-                )
-                Text(
-                    text = stringResource(R.string.settings_dock_icon_size_value, dockIconSizeDp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_dock_layout_title),
-                            style = MaterialTheme.typography.titleMedium,
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_letter_strip_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            if (!state.appListSortOrder.isAlphabetical) {
+                                Text(
+                                    stringResource(R.string.settings_letter_strip_needs_name_sort),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = state.isLetterStripEnabled,
+                            onCheckedChange = onLetterStripEnabledChanged,
+                            modifier = Modifier.testTag(LETTER_STRIP_SWITCH_TAG),
                         )
                     }
-                    DockLayoutDropdown(
-                        selected = state.dockLayout,
-                        onLayoutChanged = onDockLayoutChanged,
+                    // Folders, their editing and both ways of sorting apps into them
+                    // have a page of their own: half a dozen rows that matter only
+                    // with folders on.
+                    SettingsNavRow(
+                        title = stringResource(R.string.settings_folders_title),
+                        summary = stringResource(
+                            if (state.isAppFoldersEnabled) R.string.settings_state_on else R.string.settings_state_off,
+                        ),
+                        onClick = { subPage = SettingsSubPage.Folders },
+                        modifier = Modifier.testTag(SETTINGS_FOLDERS_ROW_TAG),
                     )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_landscape_dock_position_title),
-                            style = MaterialTheme.typography.titleMedium,
+                    SettingsNavRow(
+                        title = stringResource(R.string.settings_hidden_apps_dialog_title),
+                        summary = null,
+                        onClick = { hiddenAppsDialogVisible = true },
+                        modifier = Modifier.testTag(SETTINGS_MANAGE_HIDDEN_APPS_BUTTON_TAG),
+                    )
+                    SettingsPreviewBlock {
+                        SettingsPreview(
+                            state = state,
+                            dockIconSizeDp = dockIconSizeDp,
+                            dockIconCount = dockIconCount,
+                            part = SettingsPreviewPart.AppList,
                         )
                     }
-                    LandscapeDockPositionDropdown(
-                        selected = state.landscapeDockPosition,
-                        onPositionChanged = onLandscapeDockPositionChanged,
-                    )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.settings_dock_enabled_title), style = MaterialTheme.typography.titleMedium)
-                    }
-                    Switch(
-                        checked = state.isDockEnabled,
-                        onCheckedChange = onDockEnabledChanged,
-                        modifier = Modifier.testTag(DOCK_ENABLED_SWITCH_TAG),
-                    )
-                }
-                if (state.isWorkProfileConfigured) {
-                    WorkDockSettingsRow(
-                        isWorkDockEnabled = state.isWorkDockEnabled,
-                        isWorkProfileActive = state.isWorkProfileActive,
-                        onWorkDockEnabledChanged = onWorkDockEnabledChanged,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_keyboard_auto_show_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    Switch(
-                        checked = state.isKeyboardAutoShown,
-                        onCheckedChange = onKeyboardAutoShownChanged,
-                        modifier = Modifier.testTag(KEYBOARD_AUTO_SHOW_SWITCH_TAG),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_search_bar_position_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    SearchBarPositionDropdown(
-                        selected = state.searchBarPosition,
-                        onPositionChanged = onSearchBarPositionChanged,
-                    )
-                }
-                WallpaperSettingsRows(
-                    isWallpaperShown = state.isWallpaperShown,
-                    onWallpaperShownChanged = onWallpaperShownChanged,
-                    onChangeWallpaper = onChangeWallpaper,
-                )
-                HomeWidgetsSettingsRows(
-                    isHomeWidgetsShown = state.isHomeWidgetsShown,
-                    onHomeWidgetsShownChanged = onHomeWidgetsShownChanged,
-                    onEditHomeWidgets = onEditHomeWidgets,
-                    isKioskMode = state.isKioskMode,
-                    onKioskModeChanged = onKioskModeChanged,
-                    isKioskLock = state.isKioskLock,
-                    onKioskLockChanged = onKioskLockChanged,
-                    isKioskDimWhenIdle = state.isKioskDimWhenIdle,
-                    onKioskDimWhenIdleChanged = onKioskDimWhenIdleChanged,
-                    isKioskBlankAtNight = state.isKioskBlankAtNight,
-                    onKioskBlankAtNightChanged = onKioskBlankAtNightChanged,
-                    isKioskBlankWhenIdle = state.isKioskBlankWhenIdle,
-                    onKioskBlankWhenIdleChanged = onKioskBlankWhenIdleChanged,
-                    kioskBlankStartMinutes = state.kioskBlankStartMinutes,
-                    kioskBlankEndMinutes = state.kioskBlankEndMinutes,
-                    onKioskBlankWindowChanged = onKioskBlankWindowChanged,
-                    isKioskWakeOnLight = state.isKioskWakeOnLight,
-                    onKioskWakeOnLightChanged = onKioskWakeOnLightChanged,
-                    kioskLightWakeLux = state.kioskLightWakeLux,
-                    onKioskLightWakeLuxChanged = onKioskLightWakeLuxChanged,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_show_agenda_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    Switch(
-                        checked = state.isAgendaEnabled,
-                        onCheckedChange = onAgendaEnabledChanged,
-                        modifier = Modifier.testTag(SHOW_AGENDA_SWITCH_TAG),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_search_contacts_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    Switch(
-                        checked = state.isContactSearchEnabled,
-                        onCheckedChange = onContactSearchEnabledChanged,
-                        modifier = Modifier.testTag(CONTACT_SEARCH_SWITCH_TAG),
-                    )
-                }
-                // Only meaningful once contacts are searchable, since a contact's
-                // Call action is the launcher's only calling surface — shown as a
-                // sub-setting of the switch above rather than as a permanent row
-                // every user scrolls past, the same conditional treatment the work
-                // dock row gets.
-                if (state.isContactSearchEnabled) {
+                SettingsSectionHeader(SettingsSection.Appearance, sectionHeaderColor, recordSectionOffset(SettingsSection.Appearance))
+                SectionCard {
                     SettingsDropdownRow(
-                        title = stringResource(R.string.settings_call_using_title),
-                        titleTag = CALL_METHOD_TITLE_TAG,
+                        title = stringResource(R.string.settings_theme_title),
+                        titleTag = THEME_MODE_TITLE_TAG,
                     ) { dropdownModifier ->
-                        CallMethodDropdown(
-                            selected = state.callMethod,
-                            onCallMethodChanged = onCallMethodChanged,
-                            modifier = dropdownModifier,
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_search_calendar_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    Switch(
-                        checked = state.isCalendarSearchEnabled,
-                        onCheckedChange = onCalendarSearchEnabledChanged,
-                        modifier = Modifier.testTag(CALENDAR_SEARCH_SWITCH_TAG),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_analytics_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    Switch(
-                        checked = state.isTelemetryEnabled,
-                        onCheckedChange = onTelemetryEnabledChanged,
-                        modifier = Modifier.testTag(ANALYTICS_SWITCH_TAG),
-                    )
-                }
-                SettingsDropdownRow(
-                    title = stringResource(R.string.settings_theme_title),
-                    titleTag = THEME_MODE_TITLE_TAG,
-                ) { dropdownModifier ->
                         ThemeModeDropdown(
                             selected = state.themeMode,
                             onThemeModeChanged = onThemeModeChanged,
                             modifier = dropdownModifier,
                         )
-                }
-                SettingsDropdownRow(
-                    title = stringResource(R.string.settings_icon_shape_title),
-                    titleTag = ICON_SHAPE_TITLE_TAG,
-                ) { dropdownModifier ->
+                    }
+                    SettingsDropdownRow(
+                        title = stringResource(R.string.settings_icon_shape_title),
+                        titleTag = ICON_SHAPE_TITLE_TAG,
+                    ) { dropdownModifier ->
                         IconShapeDropdown(
                             selected = state.iconShape,
                             onIconShapeChanged = onIconShapeChanged,
                             modifier = dropdownModifier,
                         )
-                }
-                SettingsDropdownRow(
-                    title = stringResource(R.string.settings_icon_theme_title),
-                    titleTag = ICON_THEME_TITLE_TAG,
-                ) { dropdownModifier ->
+                    }
+                    SettingsDropdownRow(
+                        title = stringResource(R.string.settings_icon_theme_title),
+                        titleTag = ICON_THEME_TITLE_TAG,
+                    ) { dropdownModifier ->
                         IconThemeDropdown(
                             selected = state.iconTheme,
                             onIconThemeChanged = onIconThemeChanged,
                             modifier = dropdownModifier,
                         )
+                    }
+                    // Here rather than under Dock: the size it sets is the app
+                    // list's icon size as well as the dock's.
+                    Text(
+                        text = stringResource(R.string.settings_dock_icon_count_label, dockIconCount),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Slider(
+                        value = dockIconCount.toFloat(),
+                        onValueChange = { value -> onDockVisibleIconCountChanged(value.roundToInt()) },
+                        valueRange = slotCountRange.first.toFloat()..slotCountRange.last.toFloat(),
+                        steps = (slotCountRange.last - slotCountRange.first - 1).coerceAtLeast(0),
+                        modifier = Modifier.testTag(DOCK_ICON_COUNT_SLIDER_TAG),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_dock_icon_size_value, dockIconSizeDp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                SettingsSectionHeader(SettingsSection.Dock, sectionHeaderColor, recordSectionOffset(SettingsSection.Dock))
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_dock_enabled_title), style = MaterialTheme.typography.titleMedium)
+                        }
+                        Switch(
+                            checked = state.isDockEnabled,
+                            onCheckedChange = onDockEnabledChanged,
+                            modifier = Modifier.testTag(DOCK_ENABLED_SWITCH_TAG),
+                        )
+                    }
+                    if (state.isWorkProfileConfigured) {
+                        WorkDockSettingsRow(
+                            isWorkDockEnabled = state.isWorkDockEnabled,
+                            isWorkProfileActive = state.isWorkProfileActive,
+                            onWorkDockEnabledChanged = onWorkDockEnabledChanged,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_dock_layout_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        DockLayoutDropdown(
+                            selected = state.dockLayout,
+                            onLayoutChanged = onDockLayoutChanged,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_landscape_dock_position_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        LandscapeDockPositionDropdown(
+                            selected = state.landscapeDockPosition,
+                            onPositionChanged = onLandscapeDockPositionChanged,
+                        )
+                    }
+                    // Nothing to preview with the dock off.
+                    if (state.isDockEnabled) {
+                        SettingsPreviewBlock {
+                            SettingsPreview(
+                                state = state,
+                                dockIconSizeDp = dockIconSizeDp,
+                                dockIconCount = dockIconCount,
+                                part = SettingsPreviewPart.Dock,
+                            )
+                        }
+                }
+                }
+                SettingsSectionHeader(SettingsSection.Search, sectionHeaderColor, recordSectionOffset(SettingsSection.Search))
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_search_bar_position_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        SearchBarPositionDropdown(
+                            selected = state.searchBarPosition,
+                            onPositionChanged = onSearchBarPositionChanged,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_keyboard_auto_show_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Switch(
+                            checked = state.isKeyboardAutoShown,
+                            onCheckedChange = onKeyboardAutoShownChanged,
+                            modifier = Modifier.testTag(KEYBOARD_AUTO_SHOW_SWITCH_TAG),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_search_contacts_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Switch(
+                            checked = state.isContactSearchEnabled,
+                            onCheckedChange = onContactSearchEnabledChanged,
+                            modifier = Modifier.testTag(CONTACT_SEARCH_SWITCH_TAG),
+                        )
+                    }
+                    // Only meaningful once contacts are searchable, since a contact's
+                    // Call action is the launcher's only calling surface — shown as a
+                    // sub-setting of the switch above rather than as a permanent row
+                    // every user scrolls past, the same conditional treatment the work
+                    // dock row gets.
+                    if (state.isContactSearchEnabled) {
+                        SettingsDropdownRow(
+                            title = stringResource(R.string.settings_call_using_title),
+                            titleTag = CALL_METHOD_TITLE_TAG,
+                        ) { dropdownModifier ->
+                            CallMethodDropdown(
+                                selected = state.callMethod,
+                                onCallMethodChanged = onCallMethodChanged,
+                                modifier = dropdownModifier,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_search_calendar_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Switch(
+                            checked = state.isCalendarSearchEnabled,
+                            onCheckedChange = onCalendarSearchEnabledChanged,
+                            modifier = Modifier.testTag(CALENDAR_SEARCH_SWITCH_TAG),
+                        )
+                    }
+                }
+                SettingsSectionHeader(SettingsSection.HomeScreen, sectionHeaderColor, recordSectionOffset(SettingsSection.HomeScreen))
+                SectionCard {
+                    WallpaperSettingsRows(
+                        isWallpaperShown = state.isWallpaperShown,
+                        onWallpaperShownChanged = onWallpaperShownChanged,
+                        onChangeWallpaper = onChangeWallpaper,
+                    )
+                    HomeWidgetsSettingsRows(
+                        isHomeWidgetsShown = state.isHomeWidgetsShown,
+                        onHomeWidgetsShownChanged = onHomeWidgetsShownChanged,
+                        onEditHomeWidgets = onEditHomeWidgets,
+                        isKioskMode = state.isKioskMode,
+                        onKioskModeChanged = onKioskModeChanged,
+                        onOpenKioskSettings = { subPage = SettingsSubPage.Kiosk },
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_show_agenda_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Switch(
+                            checked = state.isAgendaEnabled,
+                            onCheckedChange = onAgendaEnabledChanged,
+                            modifier = Modifier.testTag(SHOW_AGENDA_SWITCH_TAG),
+                        )
+                    }
+                }
+                SettingsSectionHeader(SettingsSection.Privacy, sectionHeaderColor, recordSectionOffset(SettingsSection.Privacy))
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_analytics_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Switch(
+                            checked = state.isTelemetryEnabled,
+                            onCheckedChange = onTelemetryEnabledChanged,
+                            modifier = Modifier.testTag(ANALYTICS_SWITCH_TAG),
+                        )
+                    }
                 }
             }
-            Button(
-                onClick = { hiddenAppsDialogVisible = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(SETTINGS_MANAGE_HIDDEN_APPS_BUTTON_TAG),
-            ) {
-                Text(stringResource(R.string.settings_manage_hidden_apps_button))
-            }
-            Text(
-                text = stringResource(R.string.settings_dock_preview_label),
-                style = MaterialTheme.typography.titleMedium,
-                color = bareTextColor,
-            )
-            SettingsPreview(
-                state = state,
-                dockIconSizeDp = dockIconSizeDp,
-                dockIconCount = dockIconCount,
-            )
         }
     }
     if (hiddenAppsDialogVisible) {
@@ -9440,12 +9634,127 @@ private fun AboutDialog(onDismiss: () -> Unit, onOpenLicenses: () -> Unit) {
     )
 }
 
+/** The real app list, inert, as the Settings previews draw it. */
+@Composable
+private fun SettingsPreviewAppsCard(
+    state: LauncherUiState,
+    iconSizeDp: Int,
+    modifier: Modifier = Modifier,
+) {
+    // With folders on, the user's own folders at the top, as Home groups its
+    // blank-query list (the same grouping, over the same state).
+    val aiFolders = if (state.isAiSortEnabled) state.appFolderAiAssignments else emptyMap()
+    val grouping = remember(
+        state.filteredApps,
+        state.appFolders,
+        state.appFolderAssignments,
+        aiFolders,
+        state.playCategories,
+        state.isAppFoldersEnabled,
+    ) {
+        if (state.isAppFoldersEnabled) {
+            groupAppList(state.filteredApps, state.appFolders, state.appFolderAssignments, aiFolders, state.playCategories)
+        } else {
+            null
+        }
+    }
+    AppsCard(
+        apps = grouping?.looseApps ?: state.filteredApps,
+        folders = grouping?.folders.orEmpty(),
+        dockLimit = Int.MAX_VALUE,
+        layout = state.appListLayout,
+        iconSizeDp = iconSizeDp,
+        highlightFirst = state.query.isNotBlank(),
+        reverseLayout = state.appListSortOrder.isReversed,
+        scrollResetKey = state.query,
+        modifier = modifier,
+        onLaunchApp = {},
+        onOpenAppInfo = {},
+        onToggleDock = { _, _ -> },
+        onResetRank = {},
+        onRenameApp = { _, _ -> },
+        onSetAppIconOverride = {},
+        onClearAppIconOverride = {},
+        onSetAppBadge = { _, _ -> },
+        onHideApp = {},
+        onUninstallApp = {},
+    )
+}
+
+/** The real dock, inert, as the Settings previews draw it. */
+@Composable
+private fun SettingsPreviewDockCard(
+    state: LauncherUiState,
+    dockIconSizeDp: Int,
+    dockIconCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    DockCard(
+        dockedApps = state.dockedApps,
+        dockPositions = state.dockPositions,
+        dockFolders = state.dockFolders,
+        dockIconSizeDp = dockIconSizeDp,
+        dockIconCount = dockIconCount,
+        dockLayout = state.dockLayout,
+        isSortReversed = state.appListSortOrder.isReversed,
+        modifier = modifier,
+        onLaunchApp = {},
+        onOpenAppInfo = {},
+        onToggleDock = { _, _ -> },
+        onReorderDock = { _, _, _ -> },
+        onResetRank = {},
+        onRenameApp = { _, _ -> },
+        onSetAppIconOverride = {},
+        onClearAppIconOverride = {},
+        onSetAppBadge = { _, _ -> },
+        onHideApp = {},
+        onUninstallApp = {},
+    )
+}
+
+/** How many bars tall the App list section's preview is. */
+private const val SETTINGS_APP_LIST_PREVIEW_ROWS = 3
+
+/** Which part of Home a Settings preview draws, at the foot of the section it previews. */
+internal enum class SettingsPreviewPart {
+    /** The app list alone, in App list. */
+    AppList,
+
+    /** The dock alone, in Dock. */
+    Dock,
+}
+
+/** A labeled preview at the foot of the section card it previews. */
+@Composable
+private fun SettingsPreviewBlock(
+    content: @Composable () -> Unit,
+) {
+    // Inset in the page's own color, so the preview's cards sit on it as they
+    // sit on Home rather than vanishing into the section card around them.
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.background)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_dock_preview_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        content()
+    }
+}
+
 @Composable
 private fun SettingsPreview(
     state: LauncherUiState,
     dockIconSizeDp: Int,
     dockIconCount: Int,
     modifier: Modifier = Modifier,
+    part: SettingsPreviewPart,
 ) {
     val previewHeight = (dockIconSizeDp + SETTINGS_PREVIEW_CARD_CHROME_DP).dp
     // The dock preview tracks the live `state.dockLayout`: `TitleBelow` adds a
@@ -9457,19 +9766,6 @@ private fun SettingsPreview(
     val dockPreviewHeight = previewHeight +
         (dockSlotHeightDp(dockIconSizeDp, state.dockLayout, LocalDensity.current.fontScale) -
             (dockIconSizeDp + DOCK_ITEM_VERTICAL_PADDING_DP)).dp
-    // Total preview footprint is fixed at SETTINGS_PREVIEW_BAR_COUNT bars so the
-    // user can see the space reserved for secondary bars and the dock.
-    val totalPreviewHeight =
-        previewHeight * SETTINGS_PREVIEW_BAR_COUNT +
-            SETTINGS_PREVIEW_SPACING_DP.dp * (SETTINGS_PREVIEW_BAR_COUNT - 1)
-    val dockPreviewBudget = if (state.isDockEnabled) {
-        dockPreviewHeight + SETTINGS_PREVIEW_SPACING_DP.dp
-    } else {
-        0.dp
-    }
-    val appListHeight = totalPreviewHeight -
-        (previewHeight + SETTINGS_PREVIEW_SPACING_DP.dp) -
-        dockPreviewBudget
     // The preview is visual-only on every interaction surface:
     //   - clearAndSetSemantics on the wrapper strips the cards' descendant
     //     semantics from the MERGED tree, so TalkBack, Switch Access,
@@ -9502,99 +9798,39 @@ private fun SettingsPreview(
             // The tag is set inside clearAndSetSemantics (not via testTag before
             // it) so it survives the wipe: tests locate the preview's footprint
             // through it while the cards' descendant semantics stay stripped.
-            .clearAndSetSemantics { testTag = SETTINGS_PREVIEW_TAG },
+            .clearAndSetSemantics {
+                testTag = when (part) {
+                    SettingsPreviewPart.AppList -> SETTINGS_APP_LIST_PREVIEW_TAG
+                    SettingsPreviewPart.Dock -> SETTINGS_DOCK_PREVIEW_TAG
+                }
+            },
     ) {
         // No overflow chevrons anywhere inside the preview: it renders the real
         // cards, but nothing in it scrolls or responds, so a chevron there
         // offers to page a list that will not move — and on the recents row it
         // is the horizontal pair, on the app list and dock the vertical one.
         CompositionLocalProvider(LocalScrollChevronsEnabled provides false) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(SETTINGS_PREVIEW_SPACING_DP.dp),
-        ) {
-            if (state.isHomeWidgetsShown) {
-                // Home's widgets win the slot over the wallpaper, as on Home.
-                // A sketch of their grid rather than hosted widgets: see
-                // HomeWidgetsSketch.
-                HomeWidgetsSketch(
-                    widgetIds = state.homeWidgetIds,
-                    widgetHeights = state.widgetHeights,
-                    widgetSpans = state.widgetSpans,
-                    modifier = Modifier.height(appListHeight),
-                )
-            } else if (state.isWallpaperShown) {
-                // Mirror Home's empty-query state exactly: with "Show
-                // wallpaper" on, Home replaces the app list with a
-                // transparent wallpaper slot, so the preview does the same —
-                // the backdrop cutout behind this strip reveals the real
-                // wallpaper through this slot, which is both what Home
-                // actually looks like and what makes the wallpaper clearly
-                // visible in the preview. The cards below keep exactly the
-                // widths and sizes Home uses (no inset), so the dock preview
-                // is true to the real dock.
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(appListHeight)
-                        .testTag(SETTINGS_PREVIEW_WALLPAPER_SLOT_TAG),
-                )
-            } else {
-                AppsCard(
-                    apps = state.filteredApps,
-                    dockLimit = Int.MAX_VALUE,
-                    layout = state.appListLayout,
-                    iconSizeDp = dockIconSizeDp,
-                    highlightFirst = state.query.isNotBlank(),
-                    reverseLayout = state.appListSortOrder.isReversed,
-                    scrollResetKey = state.query,
-                    modifier = Modifier.height(appListHeight),
-                    onLaunchApp = {},
-                    onOpenAppInfo = {},
-                    onToggleDock = { _, _ -> },
-                    onResetRank = {},
-                    onRenameApp = { _, _ -> },
-                    onSetAppIconOverride = {},
-                    onClearAppIconOverride = {},
-                    onSetAppBadge = { _, _ -> },
-                    onHideApp = {},
-                    onUninstallApp = {},
-                )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            when (part) {
+                SettingsPreviewPart.AppList -> {
+                    // The app list as it draws while typing, whatever fills the
+                    // slot on an empty query: this is the App list section's
+                    // preview, so it shows the list those settings change.
+                    SettingsPreviewAppsCard(
+                        state = state,
+                        iconSizeDp = dockIconSizeDp,
+                        modifier = Modifier.height(previewHeight * SETTINGS_APP_LIST_PREVIEW_ROWS),
+                    )
+                }
+                SettingsPreviewPart.Dock -> {
+                    SettingsPreviewDockCard(
+                        state = state,
+                        dockIconSizeDp = dockIconSizeDp,
+                        dockIconCount = dockIconCount,
+                        modifier = Modifier.height(dockPreviewHeight),
+                    )
+                }
             }
-            if (state.isDockEnabled) {
-                DockCard(
-                    dockedApps = state.dockedApps,
-                    dockPositions = state.dockPositions,
-                    dockFolders = state.dockFolders,
-                    dockIconSizeDp = dockIconSizeDp,
-                    dockIconCount = dockIconCount,
-                    dockLayout = state.dockLayout,
-                    isSortReversed = state.appListSortOrder.isReversed,
-                    modifier = Modifier.height(dockPreviewHeight),
-                    onLaunchApp = {},
-                    onOpenAppInfo = {},
-                    onToggleDock = { _, _ -> },
-                    onReorderDock = { _, _, _ -> },
-                    onResetRank = {},
-                    onRenameApp = { _, _ -> },
-                    onSetAppIconOverride = {},
-                    onClearAppIconOverride = {},
-                    onSetAppBadge = { _, _ -> },
-                    onHideApp = {},
-                    onUninstallApp = {},
-                )
-            }
-            // Mirror Home: recents is always a secondary bar, independent of the dock.
-            RecentsCard(
-                recentApps = state.recentApps,
-                isVisible = true,
-                dockIconSizeDp = dockIconSizeDp,
-                modifier = Modifier.height(previewHeight),
-                onLaunchApp = {},
-                onOpenAppInfo = {},
-                onToggleDock = { _, _ -> },
-                onDismissRecent = {},
-            )
         }
         }
         Box(
@@ -9775,10 +10011,6 @@ private fun isDarkColorScheme(): Boolean =
     MaterialTheme.colorScheme.background.luminance() < 0.5f
 
 private const val SETTINGS_PREVIEW_CARD_CHROME_DP = 40
-private const val SETTINGS_PREVIEW_BAR_COUNT = 3
-// The preview mirrors the home screen's stacked cards, so its bar-to-bar gap
-// tracks the same shared constant that drives every home card-to-card margin.
-private const val SETTINGS_PREVIEW_SPACING_DP = HOME_CARD_SPACING_DP
 
 // Play update badge dot — a "presence" dot (no count or number), matching
 // Android's standard notification dot, scaled down for the smaller

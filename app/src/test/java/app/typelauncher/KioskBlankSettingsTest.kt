@@ -45,11 +45,9 @@ class KioskBlankSettingsTest {
         val changes = mutableListOf<Boolean>()
         composeRule.setContent {
             TypeLauncherTheme {
-                HomeWidgetsSettingsRows(
-                    isHomeWidgetsShown = true,
-                    onHomeWidgetsShownChanged = {},
-                    onEditHomeWidgets = {},
+                KioskSettingsRows(
                     isKioskMode = true,
+                    onKioskModeChanged = {},
                     isKioskBlankAtNight = blankAtNight,
                     onKioskBlankAtNightChanged = { changes += it },
                     kioskBlankStartMinutes = 22 * 60 + 30,
@@ -80,11 +78,9 @@ class KioskBlankSettingsTest {
         android.provider.Settings.System.putString(resolver, android.provider.Settings.System.TIME_12_24, "24")
         composeRule.setContent {
             TypeLauncherTheme {
-                HomeWidgetsSettingsRows(
-                    isHomeWidgetsShown = true,
-                    onHomeWidgetsShownChanged = {},
-                    onEditHomeWidgets = {},
+                KioskSettingsRows(
                     isKioskMode = true,
+                    onKioskModeChanged = {},
                     isKioskBlankAtNight = true,
                     onKioskBlankAtNightChanged = {},
                     kioskBlankStartMinutes = 22 * 60 + 30,
@@ -115,11 +111,9 @@ class KioskBlankSettingsTest {
     fun theSwitchOnlyShowsUnderKioskMode() {
         composeRule.setContent {
             TypeLauncherTheme {
-                HomeWidgetsSettingsRows(
-                    isHomeWidgetsShown = true,
-                    onHomeWidgetsShownChanged = {},
-                    onEditHomeWidgets = {},
+                KioskSettingsRows(
                     isKioskMode = false,
+                    onKioskModeChanged = {},
                 )
             }
         }
@@ -132,11 +126,9 @@ class KioskBlankSettingsTest {
         val changes = mutableListOf<Boolean>()
         composeRule.setContent {
             TypeLauncherTheme {
-                HomeWidgetsSettingsRows(
-                    isHomeWidgetsShown = true,
-                    onHomeWidgetsShownChanged = {},
-                    onEditHomeWidgets = {},
+                KioskSettingsRows(
                     isKioskMode = true,
+                    onKioskModeChanged = {},
                     onKioskBlankWhenIdleChanged = { changes += it },
                 )
             }

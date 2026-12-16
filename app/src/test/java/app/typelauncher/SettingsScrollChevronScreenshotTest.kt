@@ -1,12 +1,17 @@
 package app.typelauncher
 
+import android.content.ComponentName
+import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Process
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -21,7 +26,9 @@ import org.robolectric.annotation.GraphicsMode
  * Renders Settings at the top of its scroll — where the bottom chevron says
  * more of the page follows — and again at the end, where only the top chevron
  * is left. `SettingsScrollChevronTest` covers which chevron shows when and
- * what a tap does; these are its pixels.
+ * what a tap does; these are its pixels. Also the page after a quick-nav chip
+ * jump, and the Folders and Kiosk mode pages it opens (`SettingsSectionsTest`
+ * covers how they behave).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h914dp-420dpi")
@@ -56,14 +63,68 @@ class SettingsScrollChevronScreenshotTest {
         capture("compose_settings_scroll_chevron_bottom_robolectric.png")
     }
 
-    private fun showSettings() {
+    @Test
+    fun settings_afterJumpingToAppearance() {
+        showSettings()
+        composeRule.onNodeWithTag(SettingsSection.Appearance.chipTag).performClick()
+        composeRule.waitForIdle()
+
+        capture("compose_settings_jump_appearance_robolectric.png")
+    }
+
+    @Test
+    fun settings_foldersPage() {
+        showSettings(LauncherUiState(isAppFoldersEnabled = true))
+        composeRule.onNodeWithTag(SETTINGS_FOLDERS_ROW_TAG).performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        capture("compose_settings_folders_page_robolectric.png")
+    }
+
+    @Test
+    fun settings_kioskPage() {
+        showSettings(LauncherUiState(isHomeWidgetsShown = true, isKioskMode = true, isKioskBlankAtNight = true))
+        composeRule.onNodeWithTag(SETTINGS_KIOSK_ROW_TAG).performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        capture("compose_settings_kiosk_page_robolectric.png")
+    }
+
+    @Test
+    fun settings_appListPreviewWithFolders() {
+        // Fixture apps only: a few in each of several folders, plus loose ones.
+        val apps = listOf(
+            app("Chess", AppCategory.Games), app("Sudoku", AppCategory.Games),
+            app("Browser", AppCategory.Internet), app("Mail", AppCategory.Internet),
+            app("Lessons", AppCategory.Learning), app("Quiz", AppCategory.Learning),
+            app("Music", AppCategory.Media), app("Video", AppCategory.Media),
+            app("Notes"), app("Clock"), app("Camera"),
+        )
+        showSettings(LauncherUiState(filteredApps = apps, isAppFoldersEnabled = true))
+        composeRule.onNodeWithTag(SETTINGS_APP_LIST_PREVIEW_TAG, useUnmergedTree = true).performScrollTo()
+        composeRule.waitForIdle()
+
+        capture("compose_settings_app_list_preview_folders_robolectric.png")
+    }
+
+    private fun app(name: String, category: AppCategory? = null): InstalledApp = InstalledApp(
+        name = name,
+        packageName = "com.example.${name.lowercase()}",
+        launchIntent = Intent.makeMainActivity(ComponentName("com.example.${name.lowercase()}", "Main")),
+        user = Process.myUserHandle(),
+        isWorkApp = false,
+        launchWithLauncherApps = false,
+        declaredCategory = category,
+    )
+
+    private fun showSettings(state: LauncherUiState = LauncherUiState()) {
         composeRule.setContent {
             // Fixed scheme (no dynamic color) so the chevron's translucent plate
             // is compared against deterministic colors rather than device-tinted
             // ones.
             TypeLauncherTheme(themeMode = ThemeMode.Light, dynamicColor = false) {
                 SettingsScreen(
-                    state = LauncherUiState(),
+                    state = state,
                     // Deliberately none: the chevrons must land on the page
                     // whatever the caller passes, since the band they overhang
                     // into is reserved inside the page rather than borrowed

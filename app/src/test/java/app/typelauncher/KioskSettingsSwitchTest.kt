@@ -41,6 +41,10 @@ class KioskSettingsSwitchTest {
                         onEditHomeWidgets = {},
                         isKioskMode = isKioskMode,
                         onKioskModeChanged = { calls += "kiosk $it" },
+                    )
+                    KioskSettingsRows(
+                        isKioskMode = isKioskMode,
+                        onKioskModeChanged = { calls += "kiosk $it" },
                         onKioskLockChanged = { calls += "lock $it" },
                     )
                 }
