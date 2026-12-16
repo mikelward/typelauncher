@@ -275,7 +275,6 @@ internal enum class SettingsSearchTarget(
         R.string.settings_kiosk_mode_title,
         SettingsSection.HomeScreen,
         keywordsRes = R.string.settings_search_keywords_kiosk,
-        isVisible = { it.isHomeWidgetsShown },
     ),
     ShowAgenda(
         R.string.settings_show_agenda_title,

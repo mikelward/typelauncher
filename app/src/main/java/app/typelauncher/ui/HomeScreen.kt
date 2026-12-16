@@ -7595,16 +7595,22 @@ internal fun HomeWidgetsSettingsRows(
                 Text(stringResource(R.string.settings_home_widgets_edit_button))
             }
         }
-        // Kiosk mode turns Home into a display of these widgets, so it only
-        // exists while they are on. Its switches have a page of their own:
-        // they matter only to the few who use it, and there are seven.
-        SettingsNavRow(
-            title = stringResource(R.string.settings_kiosk_mode_title),
-            summary = stringResource(if (isKioskMode) R.string.settings_state_on else R.string.settings_state_off),
-            onClick = onOpenKioskSettings,
-            modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.Kiosk).testTag(SETTINGS_KIOSK_ROW_TAG),
-        )
     }
+    // Kiosk mode turns Home into a display of these widgets, so it works only
+    // while they are on; its row stays, saying so, so the feature can be found
+    // (maintainer, 2026-12-16). Its switches have a page of their own: they
+    // matter only to the few who use it, and there are seven.
+    SettingsNavRow(
+        title = stringResource(R.string.settings_kiosk_mode_title),
+        summary = when {
+            !isHomeWidgetsShown -> stringResource(R.string.settings_kiosk_needs_widgets)
+            isKioskMode -> stringResource(R.string.settings_state_on)
+            else -> stringResource(R.string.settings_state_off)
+        },
+        onClick = onOpenKioskSettings,
+        enabled = isHomeWidgetsShown,
+        modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.Kiosk).testTag(SETTINGS_KIOSK_ROW_TAG),
+    )
 }
 
 /**
