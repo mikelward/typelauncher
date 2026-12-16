@@ -111,6 +111,16 @@ class SettingsSearchMatchTest {
     }
 
     @Test
+    fun theAlertsTakeAtMostHalfAndLeaveRoomForSearch() {
+        // A tall screen: half.
+        assertEquals(400, settingsAlertsMaxHeight(available = 800, reserve = 232))
+        // The keyboard open on a short screen: what the field and results leave.
+        assertEquals(68, settingsAlertsMaxHeight(available = 300, reserve = 232))
+        // Not even that: none.
+        assertEquals(0, settingsAlertsMaxHeight(available = 112, reserve = 232))
+    }
+
+    @Test
     fun aRowFlashesTwiceThenGoesDark() {
         assertEquals(0f, settingsSearchFlashAlpha(0f), 0f)
         assertEquals(1f, settingsSearchFlashAlpha(0.2f), 0.001f)

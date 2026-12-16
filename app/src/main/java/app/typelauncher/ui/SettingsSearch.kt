@@ -6,6 +6,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -551,6 +553,7 @@ internal fun Modifier.settingsSearchVerticalScroll(scrollState: ScrollState): Mo
 internal fun Modifier.settingsSearchTarget(target: SettingsSearchTarget): Modifier = composed {
     val focus = LocalSettingsSearchFocus.current ?: return@composed Modifier
     val flash = remember { Animatable(0f) }
+    val bringIntoView = remember { BringIntoViewRequester() }
     val rowCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val color = MaterialTheme.colorScheme.primaryContainer
     val topMarginPx = with(LocalDensity.current) { SETTINGS_SEARCH_TOP_MARGIN_DP.dp.roundToPx() }
@@ -560,8 +563,14 @@ internal fun Modifier.settingsSearchTarget(target: SettingsSearchTarget): Modifi
         // A row on a page that just opened, or on the page coming back from the
         // results, isn't placed until the next frame.
         withFrameNanos { }
-        // The header's default-launcher button isn't on the scrolling page.
-        if (target != SettingsSearchTarget.DefaultLauncher) scrollRowToTop(focus, rowCoordinates[0], topMarginPx)
+        // The default-launcher button isn't on the scrolling page but in the
+        // pinned stack above the search field, which scrolls on its own when
+        // it outgrows its share of the screen: there it only needs showing.
+        if (target == SettingsSearchTarget.DefaultLauncher) {
+            bringIntoView.bringIntoView()
+        } else {
+            scrollRowToTop(focus, rowCoordinates[0], topMarginPx)
+        }
         // A setting with options opens its menu, so the result goes straight to
         // picking one.
         if (target.optionRes.isNotEmpty()) focus.opening = target
@@ -571,6 +580,7 @@ internal fun Modifier.settingsSearchTarget(target: SettingsSearchTarget): Modifi
         focus.clear(target)
     }
     Modifier
+        .bringIntoViewRequester(bringIntoView)
         .onPlaced { rowCoordinates[0] = it }
         .drawBehind {
             val alpha = settingsSearchFlashAlpha(flash.value)
