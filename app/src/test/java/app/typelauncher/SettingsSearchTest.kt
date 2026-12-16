@@ -159,17 +159,41 @@ class SettingsSearchTest {
     }
 
     @Test
-    fun theDefaultLauncherButtonSitsBetweenTheFieldAndTheChipsUntilSearching() {
+    fun theDefaultLauncherButtonSitsAboveTheFieldEvenWhileSearching() {
         show()
         val field = composeRule.onNodeWithTag(SETTINGS_SEARCH_FIELD_TAG).fetchSemanticsNode().boundsInRoot
         val button = composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).fetchSemanticsNode().boundsInRoot
-        val chip = composeRule.onNodeWithTag(SettingsSection.AppList.chipTag).fetchSemanticsNode().boundsInRoot
-        assert(field.bottom <= button.top && button.bottom <= chip.top)
+        assertTrue(button.bottom <= field.top)
         search("launcher")
-        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h480dp")
+    fun theDefaultLauncherResultShowsTheButtonWhenTheAlertsOutgrowTheirSpace() {
+        show(
+            LauncherUiState(
+                isTelemetryConsentPending = true,
+                playUpdate = PlayUpdateState.Available(versionCode = 2),
+            ),
+        )
+        search("launcher")
         result(SettingsSearchTarget.DefaultLauncher).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertIsDisplayed()
+        val banners = composeRule.onNodeWithTag(SETTINGS_BANNERS_TAG).fetchSemanticsNode().boundsInRoot
+        val button = composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).fetchSemanticsNode()
+        // Whole, not just a sliver at the stack's edge.
+        assertEquals(button.size.height.toFloat(), button.boundsInRoot.height, 1f)
+        assertTrue(button.boundsInRoot.bottom <= banners.bottom + 1f)
+    }
+
+    @Test
+    fun anUpdateBannerSitsAboveTheField() {
+        show(LauncherUiState(isDefaultLauncher = true, playUpdate = PlayUpdateState.Available(versionCode = 2)))
+        val field = composeRule.onNodeWithTag(SETTINGS_SEARCH_FIELD_TAG).fetchSemanticsNode().boundsInRoot
+        val banner = composeRule.onNodeWithTag(PLAY_UPDATE_BANNER_TAG).fetchSemanticsNode().boundsInRoot
+        assertTrue(banner.bottom <= field.top)
     }
 
     @Test

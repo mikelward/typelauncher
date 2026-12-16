@@ -141,11 +141,13 @@ class SettingsSectionsTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(DOCK_ICON_COUNT_SLIDER_TAG).performScrollTo().assertIsDisplayed()
-        val sliderTop = composeRule.onNodeWithTag(DOCK_ICON_COUNT_SLIDER_TAG).fetchSemanticsNode().boundsInRoot.top
+        // Unclipped positions: on a short screen a header can sit scrolled
+        // out from under the pinned banners, search field and chips.
+        val sliderTop = composeRule.onNodeWithTag(DOCK_ICON_COUNT_SLIDER_TAG).fetchSemanticsNode().positionInRoot.y
         val appearanceTop = composeRule.onNodeWithTag(SettingsSection.Appearance.headerTag)
-            .fetchSemanticsNode().boundsInRoot.top
+            .fetchSemanticsNode().positionInRoot.y
         val dockTop = composeRule.onNodeWithTag(SettingsSection.Dock.headerTag)
-            .fetchSemanticsNode().boundsInRoot.top
+            .fetchSemanticsNode().positionInRoot.y
         assertEquals(true, sliderTop > appearanceTop && sliderTop < dockTop)
     }
 

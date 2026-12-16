@@ -8176,6 +8176,7 @@ internal fun SettingsScreen(
     }
     val searchEntries = rememberSettingsSearchEntries()
     val isSearching = searchQuery.isNotBlank()
+    val buildSourceInfo = rememberBuildSourceInfo()
     val searchResults = remember(searchEntries, searchQuery, state) {
         searchSettings(searchEntries.filter { it.target.isVisible(state) }, searchQuery)
     }
@@ -8230,6 +8231,79 @@ internal fun SettingsScreen(
                 Text(stringResource(R.string.settings_done_button))
             }
         }
+        // What needs the user's attention sits above the search box, pinned
+        // rather than scrolled with the sections, so it's the first thing on
+        // the page (maintainer, 2026-12-16). It takes at most half the height
+        // left under the title, and always leaves room for the search field
+        // and a few results (the keyboard may have taken the rest), scrolling
+        // on its own if there is ever more.
+        val hasBanners = showCrashBanner || state.isTelemetryConsentPending ||
+            !state.isDefaultLauncher || settingsHasBuildBanner(state.playUpdate, buildSourceInfo)
+        if (hasBanners) {
+        Column(
+            modifier = Modifier
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(
+                        if (constraints.hasBoundedHeight) {
+                            constraints.copy(
+                                maxHeight = settingsAlertsMaxHeight(
+                                    constraints.maxHeight,
+                                    SETTINGS_BELOW_ALERTS_RESERVE_DP.dp.roundToPx(),
+                                ),
+                            )
+                        } else {
+                            constraints
+                        },
+                    )
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp)
+                .testTag(SETTINGS_BANNERS_TAG),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (showCrashBanner) {
+                CrashBannerCard(
+                    onShare = onShareCrash,
+                    onDismiss = onDismissCrash,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            // Below the crash prompt: that one is about something that already
+            // went wrong and may cost the user a fix if they miss it, while this
+            // is a standing question whose unanswered state is already the safe
+            // one. Both answers route through the same callback the Analytics
+            // switch uses, so the durable opt-out transaction runs either way.
+            if (state.isTelemetryConsentPending) {
+                TelemetryConsentCard(
+                    onAllow = { onTelemetryEnabledChanged(true) },
+                    onDeny = { onTelemetryEnabledChanged(false) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            SettingsBuildBannerSlot(
+                playUpdate = state.playUpdate,
+                playUpdateRestartFailed = state.playUpdateRestartFailed,
+                buildSourceInfo = buildSourceInfo,
+                onOpenPlayUpdate = onOpenPlayUpdate,
+                onCompletePlayUpdate = onCompletePlayUpdate,
+                onDismissPlayUpdate = onDismissPlayUpdate,
+            )
+            // The one thing on the page a new user should do first. Gone
+            // once done.
+            if (!state.isDefaultLauncher) {
+                Button(
+                    onClick = onRequestDefaultLauncher,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .settingsSearchTarget(SettingsSearchTarget.DefaultLauncher)
+                        .testTag(DEFAULT_LAUNCHER_BUTTON_TAG),
+                ) {
+                    Text(stringResource(R.string.settings_default_launcher_button))
+                }
+            }
+        }
+        }
         // Always there, so any setting is a few letters away, wherever the
         // page is scrolled.
         LauncherFilterField(
@@ -8258,21 +8332,6 @@ internal fun SettingsScreen(
                 searchResults.firstOrNull()?.let { openSearchResult(it.target) }
             }),
         )
-        // Pinned above the sections rather than scrolled with them: it is the
-        // one thing on the page a new user should do first. Gone once done,
-        // and while searching (search finds it too).
-        if (!isSearching && !state.isDefaultLauncher) {
-            Button(
-                onClick = onRequestDefaultLauncher,
-                modifier = Modifier
-                    .padding(start = 16.dp, top = 8.dp, end = 16.dp)
-                    .fillMaxWidth()
-                    .settingsSearchTarget(SettingsSearchTarget.DefaultLauncher)
-                    .testTag(DEFAULT_LAUNCHER_BUTTON_TAG),
-            ) {
-                Text(stringResource(R.string.settings_default_launcher_button))
-            }
-        }
         if (isSearching) {
             SettingsSearchResults(
                 query = searchQuery,
@@ -8344,33 +8403,6 @@ internal fun SettingsScreen(
                     .testTag(SETTINGS_SCREEN_TAG),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                if (showCrashBanner) {
-                    CrashBannerCard(
-                        onShare = onShareCrash,
-                        onDismiss = onDismissCrash,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                // Below the crash prompt: that one is about something that already
-                // went wrong and may cost the user a fix if they miss it, while this
-                // is a standing question whose unanswered state is already the safe
-                // one. Both answers route through the same callback the Analytics
-                // switch uses, so the durable opt-out transaction runs either way.
-                if (state.isTelemetryConsentPending) {
-                    TelemetryConsentCard(
-                        onAllow = { onTelemetryEnabledChanged(true) },
-                        onDeny = { onTelemetryEnabledChanged(false) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                SettingsBuildBannerSlot(
-                    playUpdate = state.playUpdate,
-                    playUpdateRestartFailed = state.playUpdateRestartFailed,
-                    buildSourceInfo = rememberBuildSourceInfo(),
-                    onOpenPlayUpdate = onOpenPlayUpdate,
-                    onCompletePlayUpdate = onCompletePlayUpdate,
-                    onDismissPlayUpdate = onDismissPlayUpdate,
-                )
                 SettingsSectionHeader(SettingsSection.AppList, sectionHeaderColor, recordSectionOffset(SettingsSection.AppList))
                 SectionCard {
                     Row(
@@ -8732,6 +8764,25 @@ internal fun SettingsScreen(
         )
     }
 }
+
+/**
+ * Room kept under the pinned alerts for the search field (56dp and its 8dp
+ * gap) and at least three result rows (56dp each) or the chips and a little
+ * of the page.
+ */
+private const val SETTINGS_BELOW_ALERTS_RESERVE_DP = 64 + 3 * 56
+
+/**
+ * How tall the pinned alerts above Settings' search field may grow, with
+ * [available] px under the title: half of it, less if the field and its
+ * results need more of it ([reserve] px).
+ */
+internal fun settingsAlertsMaxHeight(available: Int, reserve: Int): Int =
+    minOf(available / 2, available - reserve).coerceAtLeast(0)
+
+/** Whether [SettingsBuildBannerSlot] shows anything. */
+private fun settingsHasBuildBanner(playUpdate: PlayUpdateState, buildSourceInfo: BuildSourceInfo?): Boolean =
+    (playUpdate as? PlayUpdateState.Available)?.shouldPrompt == true || buildSourceInfo != null
 
 @Composable
 private fun SettingsBuildBannerSlot(
