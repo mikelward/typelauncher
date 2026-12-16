@@ -7968,6 +7968,7 @@ internal fun SettingsScreen(
     showCrashBanner: Boolean = false,
     onShareCrash: () -> Unit = {},
     onDismissCrash: () -> Unit = {},
+    settingsPlace: SettingsPlace = remember { SettingsPlace() },
 ) {
     // Settings → About → Licenses replaces this page rather than stacking over
     // it: the attribution list is a long scroll of its own, and Settings is
@@ -8073,11 +8074,18 @@ internal fun SettingsScreen(
     // like Licenses. Saved so a rotation keeps the page.
     // Held above the page switch, so Back from a page returns to the row that
     // opened it rather than to the top.
-    val settingsScrollState = rememberScrollState()
+    // A "Show wallpaper" toggle restarts the activity; the new one starts where
+    // the old one was, once, rather than at the top (maintainer, 2026-12-16).
+    val restoring = remember { settingsPlace.consumeRestore() }
+    val settingsScrollState = rememberScrollState(restoring?.scroll ?: 0)
+    LaunchedEffect(settingsScrollState) {
+        snapshotFlow { settingsScrollState.value }.collect { settingsPlace.scroll = it }
+    }
     var subPage by rememberSaveable { mutableStateOf<SettingsSubPage?>(null) }
     // Settings search: the field under the title, and the row a result asked
     // for, which the page scrolls to and flashes.
-    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf(restoring?.query ?: "") }
+    LaunchedEffect(searchQuery) { settingsPlace.query = searchQuery }
     val searchFocus = remember { SettingsSearchFocus() }
     var aboutVisible by remember { mutableStateOf(false) }
     val startBugReport = rememberBugReportTrigger()
