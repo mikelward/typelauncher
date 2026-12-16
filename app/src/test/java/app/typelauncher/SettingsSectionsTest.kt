@@ -174,6 +174,22 @@ class SettingsSectionsTest {
         composeRule.onNode(gamesInPreview, useUnmergedTree = true).assertDoesNotExist()
     }
 
+    @Test
+    fun theAppListPreviewFitsAsManyIconsPerRowAsHome() {
+        // Twelve apps in the icon grid: Home fits the same count per row as the
+        // dock, so the preview's first row should too.
+        val apps = (1..12).map { app("App $it") }
+        show(LauncherUiState(filteredApps = apps, appListLayout = AppListLayout.IconOnly))
+        composeRule.onNodeWithTag(SETTINGS_APP_LIST_PREVIEW_TAG, useUnmergedTree = true).performScrollTo()
+        val tops = apps.mapNotNull { app ->
+            composeRule.onAllNodes(hasTestTag("$APP_ICON_ONLY_BUTTON_TAG:${app.name}"), useUnmergedTree = true)
+                .fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
+        }
+        val firstRow = tops.count { kotlin.math.abs(it - tops.min()) < 1f }
+        val expected = dockIconSizing(411, LauncherUiState().dockIconSizeDp).slotCount
+        assertEquals(expected, firstRow)
+    }
+
     private fun app(name: String, category: AppCategory? = null): InstalledApp = InstalledApp(
         name = name,
         packageName = "com.example.${name.lowercase()}",

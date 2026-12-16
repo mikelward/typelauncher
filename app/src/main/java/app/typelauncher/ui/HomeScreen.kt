@@ -124,6 +124,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -9798,14 +9799,11 @@ internal enum class SettingsPreviewPart {
 private fun SettingsPreviewBlock(
     content: @Composable () -> Unit,
 ) {
-    // Inset in the page's own color, so the preview's cards sit on it as they
-    // sit on Home rather than vanishing into the section card around them.
+    // Straight on the section card, with no inset panel of its own: a box
+    // around the preview's own card read as one box too many (maintainer,
+    // 2026-12-16).
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.background)
-            .padding(8.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
@@ -9879,7 +9877,11 @@ private fun SettingsPreview(
         // offers to page a list that will not move — and on the recents row it
         // is the horizontal pair, on the app list and dock the vertical one.
         CompositionLocalProvider(LocalScrollChevronsEnabled provides false) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        // Laid out at the width Home gives its cards, then scaled to fit: the
+        // section card is narrower than Home's, and at its own width the app
+        // grid fits fewer icons per row than Home does.
+        val homeCardWidthDp = LocalConfiguration.current.screenWidthDp - 2 * HOME_CONTENT_HORIZONTAL_INSET_DP
+        Column(modifier = Modifier.layoutAtWidthScaledToFit(homeCardWidthDp.dp)) {
             when (part) {
                 SettingsPreviewPart.AppList -> {
                     // The app list as it draws while typing, whatever fills the
@@ -10195,5 +10197,28 @@ private fun settingsSearchValue(target: SettingsSearchTarget, state: LauncherUiS
         SettingsSearchTarget.AppInfo,
         SettingsSearchTarget.ReportBug,
         -> null
+    }
+}
+
+/**
+ * Measures the content at [width], as if it had that much room, then scales it
+ * down to the width it is given (never up), keeping its aspect ratio.
+ */
+private fun Modifier.layoutAtWidthScaledToFit(width: Dp): Modifier = layout { measurable, constraints ->
+    val targetPx = width.roundToPx()
+    if (!constraints.hasBoundedWidth || targetPx <= constraints.maxWidth) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    val scale = constraints.maxWidth / targetPx.toFloat()
+    val maxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight / scale).roundToInt() else Constraints.Infinity
+    val placeable = measurable.measure(Constraints(minWidth = targetPx, maxWidth = targetPx, maxHeight = maxHeight))
+    val height = (placeable.height * scale).roundToInt()
+    layout(constraints.maxWidth, height) {
+        placeable.placeWithLayer(0, 0) {
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(0f, 0f)
+        }
     }
 }
