@@ -1,5 +1,8 @@
 package app.typelauncher
 
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Process
@@ -134,6 +137,26 @@ class SettingsSectionsTest {
         composeRule.onNodeWithTag(privacy.chipTag).assertIsSelected()
     }
 
+    /**
+     * Scrolling by hand from top to bottom selects every chip on the way, even
+     * the short sections near the end whose headers can't reach the top.
+     */
+    @Test
+    fun scrollingThroughThePageSelectsEveryChip() {
+        show()
+        val seen = linkedSetOf<SettingsSection>()
+        repeat(400) {
+            seen += SettingsSection.entries.single { section ->
+                composeRule.onNodeWithTag(section.chipTag).fetchSemanticsNode()
+                    .config.getOrElseNullable(SemanticsProperties.Selected) { false } == true
+            }
+            composeRule.onNodeWithTag(SETTINGS_SCREEN_TAG)
+                .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 40f) }
+            composeRule.waitForIdle()
+        }
+        assertEquals(SettingsSection.entries.toList(), seen.toList())
+    }
+
     @Test
     fun iconsPerRowSitsUnderAppearanceBeforeDock() {
         show()
@@ -262,27 +285,35 @@ class CurrentSettingsSectionTest {
 
     @Test
     fun aboveTheFirstHeaderItIsTheFirstSection() {
-        assertEquals(SettingsSection.AppList, currentSettingsSection(offsets, 0, 16, canScrollForward = true))
+        assertEquals(SettingsSection.AppList, currentSettingsSection(offsets, 0, 16, maxScroll = 5000))
     }
 
     @Test
     fun itIsTheLastHeaderAtOrAboveTheTop() {
-        assertEquals(SettingsSection.Appearance, currentSettingsSection(offsets, 700, 16, canScrollForward = true))
+        assertEquals(SettingsSection.Appearance, currentSettingsSection(offsets, 700, 16, maxScroll = 5000))
     }
 
     @Test
     fun aHeaderJustBelowTheTopCountsWithinTheSlack() {
-        assertEquals(SettingsSection.Dock, currentSettingsSection(offsets, 990, 16, canScrollForward = true))
+        assertEquals(SettingsSection.Dock, currentSettingsSection(offsets, 990, 16, maxScroll = 5000))
     }
 
     @Test
     fun atTheBottomItIsTheLastSection() {
-        assertEquals(SettingsSection.Privacy, currentSettingsSection(offsets, 2000, 16, canScrollForward = false))
+        assertEquals(SettingsSection.Privacy, currentSettingsSection(offsets, 2000, 16, maxScroll = 2000))
+    }
+
+    /** Home screen (1784) and Privacy (2284) can't reach the top of a page that stops at 1700. */
+    @Test
+    fun sectionsThatCannotReachTheTopShareTheLastStretch() {
+        assertEquals(SettingsSection.Search, currentSettingsSection(offsets, 1300, 16, maxScroll = 1700))
+        assertEquals(SettingsSection.HomeScreen, currentSettingsSection(offsets, 1500, 16, maxScroll = 1700))
+        assertEquals(SettingsSection.Privacy, currentSettingsSection(offsets, 1700, 16, maxScroll = 1700))
     }
 
     @Test
     fun aPageThatDoesNotScrollStaysOnTheFirstSection() {
-        assertEquals(SettingsSection.AppList, currentSettingsSection(offsets, 0, 16, canScrollForward = false))
+        assertEquals(SettingsSection.AppList, currentSettingsSection(offsets, 0, 16, maxScroll = 0))
     }
 }
 

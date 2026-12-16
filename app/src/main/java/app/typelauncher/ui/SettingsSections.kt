@@ -76,21 +76,37 @@ internal enum class SettingsSubPage { Folders, Kiosk }
  * above the top of the viewport, plus a little slack so a jump that lands a
  * header exactly at the top selects it. Before the first header is reached
  * (banners and the default-launcher button sit above it), the first section.
+ *
+ * Short sections at the end can't scroll their headers up to the top before the
+ * page runs out, and the last one that can may reach it only just before the
+ * bottom. So when any can't, those sections and the last one that can share the
+ * rest of the scroll evenly: each gets a real turn, never later than its header
+ * reaching the top, and the last is selected at the bottom (maintainer,
+ * 2026-12-16).
  */
 internal fun currentSettingsSection(
     headerOffsets: Map<SettingsSection, Int>,
     scrollPosition: Int,
     slackPx: Int,
-    canScrollForward: Boolean,
+    maxScroll: Int,
 ): SettingsSection {
-    // At the very bottom the last sections can't scroll up to the top, so the
-    // last one wins outright rather than never being selected.
-    if (!canScrollForward && scrollPosition > 0) {
-        SettingsSection.entries.lastOrNull { it in headerOffsets }?.let { return it }
+    val present = SettingsSection.entries.filter { it in headerOffsets }
+    val reachAt = present.associateWith { headerOffsets.getValue(it) - slackPx }.toMutableMap()
+    if (maxScroll > 0) {
+        val firstUnreachable = present.indexOfFirst { reachAt.getValue(it) > maxScroll }
+        if (firstUnreachable >= 0) {
+            // The last reachable section joins the share; the one before it
+            // keeps its own start as the share's.
+            val shareStart = (firstUnreachable - 1).coerceAtLeast(0)
+            val sharing = present.subList(shareStart, present.size)
+            val base = present.getOrNull(shareStart - 1)?.let { reachAt.getValue(it).coerceAtLeast(0) } ?: 0
+            sharing.forEachIndexed { i, section ->
+                val shared = base + (maxScroll - base) * (i + 1) / sharing.size
+                reachAt[section] = minOf(reachAt.getValue(section), shared)
+            }
+        }
     }
-    return SettingsSection.entries
-        .lastOrNull { section -> headerOffsets[section]?.let { it <= scrollPosition + slackPx } == true }
-        ?: SettingsSection.entries.first()
+    return present.lastOrNull { reachAt.getValue(it) <= scrollPosition } ?: SettingsSection.entries.first()
 }
 
 /**
