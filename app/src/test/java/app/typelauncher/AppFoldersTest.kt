@@ -18,6 +18,15 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class AppFoldersTest {
     @Test
+    fun folderTileRowsPutTheShortRowLastOrFirst() {
+        val items = (1..7).toList()
+        assertEquals(listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7)), folderTileRows(items, 3, fillFromBottom = false))
+        assertEquals(listOf(listOf(1), listOf(2, 3, 4), listOf(5, 6, 7)), folderTileRows(items, 3, fillFromBottom = true))
+        // Rows that come out even are the same either way.
+        assertEquals(listOf(listOf(1, 2, 3), listOf(4, 5, 6)), folderTileRows((1..6).toList(), 3, fillFromBottom = true))
+    }
+
+    @Test
     fun declaredCategory_mapsManifestCategories() {
         assertEquals(AppCategory.Games, declaredAppCategory(ApplicationInfo.CATEGORY_GAME, 0))
         assertEquals(AppCategory.Music, declaredAppCategory(ApplicationInfo.CATEGORY_AUDIO, 0))

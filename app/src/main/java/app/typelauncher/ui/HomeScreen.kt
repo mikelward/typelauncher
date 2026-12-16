@@ -5486,7 +5486,7 @@ internal fun IconOnlyAppGrid(
             )
         }
         if (reverseLayout) {
-            appListFolderItems(folders, openFolder, iconSizeDp, showLabel, onOpenFolder, openFolderNote)
+            appListFolderItems(folders, openFolder, iconSizeDp, showLabel, onOpenFolder, openFolderNote, fillFromBottom = true)
         } else {
             appListFolderCloseItem(openFolder, iconSizeDp, showLabel, onCloseFolder)
         }
@@ -5554,6 +5554,7 @@ private fun LazyGridScope.appListFolderItems(
     showLabel: Boolean,
     onOpenFolder: (AppListFolder) -> Unit,
     openFolderNote: (@Composable () -> Unit)?,
+    fillFromBottom: Boolean = false,
 ) {
     if (openFolder != null) {
         // Header and note in one full-width item, so a reversed grid can't
@@ -5567,7 +5568,7 @@ private fun LazyGridScope.appListFolderItems(
     }
     if (folders.isNotEmpty()) {
         item(key = APP_LIST_FOLDER_BLOCK_KEY, span = { GridItemSpan(maxLineSpan) }) {
-            AppListFolderTileBlock(folders, iconSizeDp = iconSizeDp, showLabel = showLabel, onOpen = onOpenFolder)
+            AppListFolderTileBlock(folders, iconSizeDp = iconSizeDp, showLabel = showLabel, onOpen = onOpenFolder, fillFromBottom = fillFromBottom)
         }
     }
 }

@@ -460,7 +460,9 @@ internal fun AppListFolderTile(
  * The closed folders as rows of [AppListFolderTile]s, laid out on the app
  * grid's own columns (`GridCells.Adaptive` at the icon size plus 8dp, 8dp
  * apart) so each tile sits over an app tile's column. Rows read left to right,
- * top to bottom, in folder order.
+ * top to bottom, in folder order. In a grid that grows up from the bottom
+ * ([fillFromBottom]), the short row goes on top, so the row nearest the search
+ * box is full (maintainer, 2026-12-16).
  */
 @Composable
 internal fun AppListFolderTileBlock(
@@ -468,6 +470,7 @@ internal fun AppListFolderTileBlock(
     iconSizeDp: Int,
     showLabel: Boolean,
     onOpen: (AppListFolder) -> Unit,
+    fillFromBottom: Boolean = false,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val spacing = APP_GRID_SPACING_DP.dp
@@ -476,7 +479,7 @@ internal fun AppListFolderTileBlock(
         val columns = ((maxWidth + spacing) / (minCell + spacing)).toInt().coerceAtLeast(1)
         val cellWidth = (maxWidth - spacing * (columns - 1)) / columns
         Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
-            for (row in folders.chunked(columns)) {
+            for (row in folderTileRows(folders, columns, fillFromBottom)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
                     for (folder in row) {
                         Box(modifier = Modifier.width(cellWidth)) {
@@ -487,6 +490,16 @@ internal fun AppListFolderTileBlock(
             }
         }
     }
+}
+
+/**
+ * [items] in rows of [columns], in order: the last row short, or with
+ * [fillFromBottom] the first, so every row below it is full.
+ */
+internal fun <T> folderTileRows(items: List<T>, columns: Int, fillFromBottom: Boolean): List<List<T>> {
+    val short = items.size % columns
+    if (!fillFromBottom || short == 0) return items.chunked(columns)
+    return listOf(items.take(short)) + items.drop(short).chunked(columns)
 }
 
 // The app grid's gap between cells, and the padding an app tile adds around
