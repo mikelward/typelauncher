@@ -144,7 +144,6 @@
     <string name="settings_state_on" tools:ignore="MissingTranslation">On</string>
     <string name="settings_state_off" tools:ignore="MissingTranslation">Off</string>
     <string name="settings_default_launcher_button">Set as default launcher</string>
-    <string name="settings_already_default_launcher_button">Already default launcher</string>
     <string name="settings_app_list_layout_title">App list/grid style</string>
     <string name="settings_app_list_layout_option_name_beside">Name beside</string>
     <string name="settings_app_list_layout_option_name_below">Name below</string>
@@ -509,4 +508,51 @@
     <string name="guess_check_by_name" tools:ignore="MissingTranslation">Guessed from the name</string>
     <string name="guess_check_by_ai" tools:ignore="MissingTranslation">Sorted by AI</string>
     <string name="guess_check_either_way" tools:ignore="MissingTranslation">Could go either way</string>
+    <!-- Settings search. -->
+    <string name="settings_search_hint" tools:ignore="MissingTranslation">Search settings</string>
+    <string name="settings_search_clear_description" tools:ignore="MissingTranslation">Clear search</string>
+    <string name="settings_search_no_match" tools:ignore="MissingTranslation">No settings match “%1$s”</string>
+    <string name="settings_search_also_option" tools:ignore="MissingTranslation">Option: %1$s</string>
+    <string name="settings_search_also_keyword" tools:ignore="MissingTranslation">Also: %1$s</string>
+    <string name="settings_search_location_menu" tools:ignore="MissingTranslation">Menu</string>
+    <string name="settings_search_location_page" tools:ignore="MissingTranslation">%1$s › %2$s</string>
+    <string name="settings_icons_per_row_title" tools:ignore="MissingTranslation">Icons per row</string>
+    <!-- Other words people use for a setting, comma-separated: search finds the
+         setting by any of them. Translate each into the words people would type. -->
+    <string name="settings_search_keywords_default_launcher" tools:ignore="MissingTranslation">home app</string>
+    <string name="settings_search_keywords_app_list_style" tools:ignore="MissingTranslation">grid, layout, labels</string>
+    <string name="settings_search_keywords_sort_apps" tools:ignore="MissingTranslation">order, alphabetical, most used</string>
+    <string name="settings_search_keywords_letter_strip" tools:ignore="MissingTranslation">alphabet, A-Z, scroll bar</string>
+    <string name="settings_search_keywords_folders" tools:ignore="MissingTranslation">group, categories</string>
+    <string name="settings_search_keywords_hidden_apps" tools:ignore="MissingTranslation">hide, unhide</string>
+    <string name="settings_search_keywords_edit_folders" tools:ignore="MissingTranslation">rename, add folder, delete folder, merge</string>
+    <string name="settings_search_keywords_restore_folders" tools:ignore="MissingTranslation">undo, deleted</string>
+    <string name="settings_search_keywords_ai_sort" tools:ignore="MissingTranslation">AI, categorize, automatic</string>
+    <string name="settings_search_keywords_play_sort" tools:ignore="MissingTranslation">Play Store, categories, automatic</string>
+    <string name="settings_search_keywords_theme" tools:ignore="MissingTranslation">dark mode, night mode, colors</string>
+    <string name="settings_search_keywords_icon_shape" tools:ignore="MissingTranslation">round, rounded</string>
+    <string name="settings_search_keywords_icon_theme" tools:ignore="MissingTranslation">themed icons, Material You</string>
+    <string name="settings_search_keywords_icons_per_row" tools:ignore="MissingTranslation">icon size, columns, bigger, smaller</string>
+    <string name="settings_search_keywords_show_dock" tools:ignore="MissingTranslation">favorites, pinned apps</string>
+    <string name="settings_search_keywords_work_dock" tools:ignore="MissingTranslation">work profile</string>
+    <string name="settings_search_keywords_dock_style" tools:ignore="MissingTranslation">labels</string>
+    <string name="settings_search_keywords_landscape_dock" tools:ignore="MissingTranslation">rotation, orientation, sideways</string>
+    <string name="settings_search_keywords_search_bar" tools:ignore="MissingTranslation">position</string>
+    <string name="settings_search_keywords_keyboard" tools:ignore="MissingTranslation">typing</string>
+    <string name="settings_search_keywords_contacts" tools:ignore="MissingTranslation">people, phone numbers</string>
+    <string name="settings_search_keywords_call_using" tools:ignore="MissingTranslation">dialer</string>
+    <string name="settings_search_keywords_calendar" tools:ignore="MissingTranslation">agenda, appointments, meetings</string>
+    <string name="settings_search_keywords_wallpaper" tools:ignore="MissingTranslation">background, picture</string>
+    <string name="settings_search_keywords_edit_widgets" tools:ignore="MissingTranslation">add widget, resize</string>
+    <string name="settings_search_keywords_kiosk" tools:ignore="MissingTranslation">always on, tablet, display</string>
+    <string name="settings_search_keywords_agenda" tools:ignore="MissingTranslation">calendar</string>
+    <string name="settings_search_keywords_kiosk_lock" tools:ignore="MissingTranslation">security</string>
+    <string name="settings_search_keywords_kiosk_camera" tools:ignore="MissingTranslation">face, presence, motion</string>
+    <string name="settings_search_keywords_kiosk_light" tools:ignore="MissingTranslation">ambient light, sensor, brightness</string>
+    <string name="settings_search_keywords_kiosk_blank" tools:ignore="MissingTranslation">screen off, sleep</string>
+    <string name="settings_search_keywords_kiosk_blank_at_night" tools:ignore="MissingTranslation">screen off, sleep, schedule, hours</string>
+    <string name="settings_search_keywords_analytics" tools:ignore="MissingTranslation">analytics, usage data, crash reports</string>
+    <string name="settings_search_keywords_about" tools:ignore="MissingTranslation">version, privacy policy, licenses</string>
+    <string name="settings_search_keywords_app_info" tools:ignore="MissingTranslation">storage, permissions</string>
+    <string name="settings_search_keywords_report_bug" tools:ignore="MissingTranslation">feedback, problem</string>
 </resources>

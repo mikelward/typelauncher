@@ -112,7 +112,6 @@
     <string name="settings_title">සැකසුම්</string>
     <string name="settings_done_button">සිදු කර ඇත</string>
     <string name="settings_default_launcher_button">පෙරනිමි ලොන්චරය ලෙස සකසන්න</string>
-    <string name="settings_already_default_launcher_button">දැනටමත් පෙරනිමි ලොන්චරය</string>
     <string name="settings_app_list_layout_title">යෙදුම් ලැයිස්තු මෝස්තරය</string>
     <string name="settings_app_list_layout_option_name_beside">නම පැත්තේ</string>
     <string name="settings_app_list_layout_option_name_below">නම පහළ</string>

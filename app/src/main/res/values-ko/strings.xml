@@ -111,7 +111,6 @@
     <string name="settings_title">설정</string>
     <string name="settings_done_button">완료</string>
     <string name="settings_default_launcher_button">기본 런처로 설정</string>
-    <string name="settings_already_default_launcher_button">이미 기본 런처</string>
     <string name="settings_app_list_layout_title">앱 목록 스타일</string>
     <string name="settings_app_list_layout_option_name_beside">이름 옆에</string>
     <string name="settings_app_list_layout_option_name_below">이름 아래</string>

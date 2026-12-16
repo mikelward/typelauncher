@@ -112,7 +112,6 @@
     <string name="settings_title">Настройки</string>
     <string name="settings_done_button">Готово</string>
     <string name="settings_default_launcher_button">Задай като лаунчър по подразбиране</string>
-    <string name="settings_already_default_launcher_button">Вече е лаунчър по подразбиране</string>
     <string name="settings_app_list_layout_title">Стил на списъка с приложения</string>
     <string name="settings_app_list_layout_option_name_beside">Име отстрани</string>
     <string name="settings_app_list_layout_option_name_below">Име отдолу</string>

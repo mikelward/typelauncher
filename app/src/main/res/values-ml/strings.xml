@@ -112,7 +112,6 @@
     <string name="settings_title">ക്രമീകരണങ്ങൾ</string>
     <string name="settings_done_button">പൂർത്തിയായി</string>
     <string name="settings_default_launcher_button">സ്ഥിരസ്ഥിതി ലോഞ്ചറായി സജ്ജമാക്കുക</string>
-    <string name="settings_already_default_launcher_button">ഇതിനകം സ്ഥിരസ്ഥിതി ലോഞ്ചർ</string>
     <string name="settings_app_list_layout_title">ആപ്പ് പട്ടിക ശൈലി</string>
     <string name="settings_app_list_layout_option_name_beside">പേര് വശത്ത്</string>
     <string name="settings_app_list_layout_option_name_below">പേര് താഴെ</string>

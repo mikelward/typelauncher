@@ -113,7 +113,6 @@
     <string name="settings_title">Iestatījumi</string>
     <string name="settings_done_button">Gatavs</string>
     <string name="settings_default_launcher_button">Iestatīt kā noklusējuma palaidēju</string>
-    <string name="settings_already_default_launcher_button">Jau ir noklusējuma palaidējs</string>
     <string name="settings_app_list_layout_title">Lietotņu saraksta stils</string>
     <string name="settings_app_list_layout_option_name_beside">Nosaukums blakus</string>
     <string name="settings_app_list_layout_option_name_below">Nosaukums zem</string>

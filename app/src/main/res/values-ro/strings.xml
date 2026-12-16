@@ -113,7 +113,6 @@
     <string name="settings_title">Setări</string>
     <string name="settings_done_button">Gata</string>
     <string name="settings_default_launcher_button">Setează ca launcher implicit</string>
-    <string name="settings_already_default_launcher_button">Deja launcher implicit</string>
     <string name="settings_app_list_layout_title">Stilul listei de aplicații</string>
     <string name="settings_app_list_layout_option_name_beside">Nume alături</string>
     <string name="settings_app_list_layout_option_name_below">Nume dedesubt</string>

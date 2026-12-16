@@ -112,7 +112,6 @@
     <string name="settings_title">ترتیبات</string>
     <string name="settings_done_button">ہو گیا</string>
     <string name="settings_default_launcher_button">طے شدہ لانچر بنائیں</string>
-    <string name="settings_already_default_launcher_button">پہلے ہی طے شدہ لانچر ہے</string>
     <string name="settings_app_list_layout_title">ایپس کی فہرست کا انداز</string>
     <string name="settings_app_list_layout_option_name_beside">نام ساتھ میں</string>
     <string name="settings_app_list_layout_option_name_below">نام نیچے</string>

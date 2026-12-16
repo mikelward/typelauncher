@@ -87,6 +87,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -7344,7 +7345,7 @@ private fun FoldersSettingsRows(
     onMergeAppFolder: (AppFolderDef, AppFolderDef) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.GroupIntoFolders),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -7363,7 +7364,7 @@ private fun FoldersSettingsRows(
         var editingFolders by rememberSaveable { mutableStateOf(false) }
         TextButton(
             onClick = { editingFolders = true },
-            modifier = Modifier.testTag(APP_FOLDERS_EDIT_TAG),
+            modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.EditFolders).testTag(APP_FOLDERS_EDIT_TAG),
         ) {
             Text(stringResource(R.string.settings_app_folders_edit))
         }
@@ -7389,7 +7390,7 @@ private fun FoldersSettingsRows(
     if (state.isAppFoldersEnabled && state.hasDeletedAppFolders) {
         TextButton(
             onClick = onRestoreAppFolders,
-            modifier = Modifier.testTag(APP_FOLDERS_RESTORE_TAG),
+            modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.RestoreFolders).testTag(APP_FOLDERS_RESTORE_TAG),
         ) {
             Text(stringResource(R.string.settings_app_folders_restore))
         }
@@ -7429,6 +7430,7 @@ private fun WorkDockSettingsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsSearchTarget(SettingsSearchTarget.WorkDock)
             .combinedClickable(
                 enabled = !isWorkProfileActive,
                 onClick = { showDisabledHint() },
@@ -7475,7 +7477,7 @@ internal fun WallpaperSettingsRows(
 ) {
     val changeWallpaperDescription = stringResource(R.string.settings_change_wallpaper_button_description)
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.ShowWallpaper),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -7492,7 +7494,7 @@ internal fun WallpaperSettingsRows(
         )
     }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.Wallpaper),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -7542,7 +7544,7 @@ internal fun HomeWidgetsSettingsRows(
     val context = LocalContext.current
     val kioskOff = stringResource(R.string.kiosk_mode_off_with_widgets)
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.HomeWidgets),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -7571,7 +7573,7 @@ internal fun HomeWidgetsSettingsRows(
     }
     if (isHomeWidgetsShown) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.EditHomeWidgets),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -7599,7 +7601,7 @@ internal fun HomeWidgetsSettingsRows(
             title = stringResource(R.string.settings_kiosk_mode_title),
             summary = stringResource(if (isKioskMode) R.string.settings_state_on else R.string.settings_state_off),
             onClick = onOpenKioskSettings,
-            modifier = Modifier.testTag(SETTINGS_KIOSK_ROW_TAG),
+            modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.Kiosk).testTag(SETTINGS_KIOSK_ROW_TAG),
         )
     }
 }
@@ -7634,7 +7636,7 @@ internal fun KioskSettingsRows(
     val context = LocalContext.current
     val exitHint = stringResource(R.string.kiosk_mode_hold_hint)
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskMode),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -7657,7 +7659,7 @@ internal fun KioskSettingsRows(
     }
     if (isKioskMode) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskLock),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -7676,7 +7678,7 @@ internal fun KioskSettingsRows(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskWakeOnCamera),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -7695,7 +7697,7 @@ internal fun KioskSettingsRows(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskWakeOnLight),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -7719,7 +7721,7 @@ internal fun KioskSettingsRows(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskBlankWhenIdle),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -7736,7 +7738,7 @@ internal fun KioskSettingsRows(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskBlankAtNight),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -7785,7 +7787,7 @@ private fun KioskLightLevelRows(
     var position by remember(lux) { mutableFloatStateOf(kioskLightWakeSliderPosition(lux)) }
     val levelText = stringResource(R.string.settings_kiosk_light_level_value, kioskLightWakeLuxAt(position).roundToInt())
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskLightLevel),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -8042,6 +8044,15 @@ internal fun SettingsScreen(
     // opened it rather than to the top.
     val settingsScrollState = rememberScrollState()
     var subPage by rememberSaveable { mutableStateOf<SettingsSubPage?>(null) }
+    // Settings search: the field under the title, and the row a result asked
+    // for, which the page scrolls to and flashes.
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val searchFocus = remember { SettingsSearchFocus() }
+    var aboutVisible by remember { mutableStateOf(false) }
+    val startBugReport = rememberBugReportTrigger()
+    if (aboutVisible) {
+        AboutDialog(onDismiss = { aboutVisible = false }, onOpenLicenses = { licensesVisible = true })
+    }
     when (subPage) {
         SettingsSubPage.Folders -> {
             SettingsSubPageScaffold(
@@ -8052,6 +8063,7 @@ internal fun SettingsScreen(
                 onBack = { subPage = null },
                 modifier = Modifier.testTag(SETTINGS_FOLDERS_SCREEN_TAG),
             ) {
+                CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
                 SectionCard {
                     FoldersSettingsRows(
                         state = state,
@@ -8066,6 +8078,7 @@ internal fun SettingsScreen(
                         onMergeAppFolder = onMergeAppFolder,
                     )
                 }
+                }
             }
             return
         }
@@ -8078,6 +8091,7 @@ internal fun SettingsScreen(
                 onBack = { subPage = null },
                 modifier = Modifier.testTag(SETTINGS_KIOSK_SCREEN_TAG),
             ) {
+                CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
                 SectionCard {
                     KioskSettingsRows(
                         isKioskMode = state.isKioskMode,
@@ -8098,6 +8112,7 @@ internal fun SettingsScreen(
                         kioskLightWakeLux = state.kioskLightWakeLux,
                         onKioskLightWakeLuxChanged = onKioskLightWakeLuxChanged,
                     )
+                }
                 }
             }
             return
@@ -8152,6 +8167,26 @@ internal fun SettingsScreen(
     fun recordSectionOffset(section: SettingsSection) = Modifier.onPlaced { coordinates ->
         sectionOffsets[section] = coordinates.positionInParent().y.roundToInt()
     }
+    val searchEntries = rememberSettingsSearchEntries()
+    val isSearching = searchQuery.isNotBlank()
+    val searchResults = remember(searchEntries, searchQuery, state) {
+        searchSettings(searchEntries.filter { it.target.isVisible(state) }, searchQuery)
+    }
+    val focusManager = LocalFocusManager.current
+    fun openSearchResult(target: SettingsSearchTarget) {
+        searchQuery = ""
+        focusManager.clearFocus()
+        when (target) {
+            SettingsSearchTarget.About -> aboutVisible = true
+            SettingsSearchTarget.AppInfo -> onOpenLauncherAppInfo()
+            SettingsSearchTarget.ReportBug -> startBugReport()
+            else -> {
+                subPage = target.page
+                searchFocus.focus(target)
+            }
+        }
+    }
+    CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -8177,7 +8212,8 @@ internal fun SettingsScreen(
             )
             SettingsOverflowMenu(
                 onOpenLauncherAppInfo = onOpenLauncherAppInfo,
-                onOpenLicenses = { licensesVisible = true },
+                onOpenAbout = { aboutVisible = true },
+                onReportBug = startBugReport,
                 iconTint = bareTextColor,
             )
             Button(
@@ -8187,6 +8223,59 @@ internal fun SettingsScreen(
                 Text(stringResource(R.string.settings_done_button))
             }
         }
+        // Always there, so any setting is a few letters away, wherever the
+        // page is scrolled.
+        LauncherFilterField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = stringResource(R.string.settings_search_hint),
+            modifier = Modifier
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp)
+                // Opaque, so it reads over the wallpaper like the cards below.
+                .background(MaterialTheme.colorScheme.surface, OutlinedTextFieldDefaults.shape)
+                .testTag(SETTINGS_SEARCH_FIELD_TAG),
+            trailingIcon = if (searchQuery.isEmpty()) null else {
+                {
+                    IconButton(
+                        onClick = { searchQuery = "" },
+                        modifier = Modifier.testTag(SETTINGS_SEARCH_CLEAR_TAG),
+                    ) {
+                        Icon(
+                            LauncherIcons.Clear,
+                            contentDescription = stringResource(R.string.settings_search_clear_description),
+                        )
+                    }
+                }
+            },
+            keyboardActions = KeyboardActions(onSearch = {
+                searchResults.firstOrNull()?.let { openSearchResult(it.target) }
+            }),
+        )
+        // Pinned above the sections rather than scrolled with them: it is the
+        // one thing on the page a new user should do first. Gone once done,
+        // and while searching (search finds it too).
+        if (!isSearching && !state.isDefaultLauncher) {
+            Button(
+                onClick = onRequestDefaultLauncher,
+                modifier = Modifier
+                    .padding(start = 16.dp, top = 8.dp, end = 16.dp)
+                    .fillMaxWidth()
+                    .settingsSearchTarget(SettingsSearchTarget.DefaultLauncher)
+                    .testTag(DEFAULT_LAUNCHER_BUTTON_TAG),
+            ) {
+                Text(stringResource(R.string.settings_default_launcher_button))
+            }
+        }
+        if (isSearching) {
+            SettingsSearchResults(
+                query = searchQuery,
+                results = searchResults,
+                valueOf = { target -> settingsSearchValue(target, state, dockIconCount) },
+                onResultClick = ::openSearchResult,
+                noMatchColor = bareTextColor,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
         SettingsQuickNav(
             selected = jumpTarget ?: scrolledSection,
             onSectionClick = { section ->
@@ -8275,35 +8364,10 @@ internal fun SettingsScreen(
                     onCompletePlayUpdate = onCompletePlayUpdate,
                     onDismissPlayUpdate = onDismissPlayUpdate,
                 )
-                Button(
-                    onClick = onRequestDefaultLauncher,
-                    enabled = !state.isDefaultLauncher,
-                    // Material's default disabled colors are translucent (12% fill /
-                    // 38% text over the page surface), which reads fine on an opaque
-                    // page but all but vanishes over the wallpaper backdrop. Give the
-                    // disabled "Already default launcher" state an opaque surface so
-                    // it stays readable on any wallpaper — consistent with the opaque
-                    // cards around it, and unchanged in meaning (still visibly muted
-                    // next to the filled enabled buttons).
-                    colors = ButtonDefaults.buttonColors(
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag(DEFAULT_LAUNCHER_BUTTON_TAG),
-                ) {
-                    Text(
-                        stringResource(
-                            if (state.isDefaultLauncher) R.string.settings_already_default_launcher_button
-                            else R.string.settings_default_launcher_button,
-                        ),
-                    )
-                }
                 SettingsSectionHeader(SettingsSection.AppList, sectionHeaderColor, recordSectionOffset(SettingsSection.AppList))
                 SectionCard {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.AppListStyle),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8316,7 +8380,7 @@ internal fun SettingsScreen(
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.SortApps),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8335,7 +8399,7 @@ internal fun SettingsScreen(
                     // name sort; the switch stays live under a usage sort (so it can
                     // be set first), with a line saying when it applies.
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.LetterStrip),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8367,13 +8431,13 @@ internal fun SettingsScreen(
                             if (state.isAppFoldersEnabled) R.string.settings_state_on else R.string.settings_state_off,
                         ),
                         onClick = { subPage = SettingsSubPage.Folders },
-                        modifier = Modifier.testTag(SETTINGS_FOLDERS_ROW_TAG),
+                        modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.Folders).testTag(SETTINGS_FOLDERS_ROW_TAG),
                     )
                     SettingsNavRow(
                         title = stringResource(R.string.settings_hidden_apps_dialog_title),
                         summary = null,
                         onClick = { hiddenAppsDialogVisible = true },
-                        modifier = Modifier.testTag(SETTINGS_MANAGE_HIDDEN_APPS_BUTTON_TAG),
+                        modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.HiddenApps).testTag(SETTINGS_MANAGE_HIDDEN_APPS_BUTTON_TAG),
                     )
                     SettingsPreviewBlock {
                         SettingsPreview(
@@ -8389,6 +8453,7 @@ internal fun SettingsScreen(
                     SettingsDropdownRow(
                         title = stringResource(R.string.settings_theme_title),
                         titleTag = THEME_MODE_TITLE_TAG,
+                        searchTarget = SettingsSearchTarget.Theme,
                     ) { dropdownModifier ->
                         ThemeModeDropdown(
                             selected = state.themeMode,
@@ -8399,6 +8464,7 @@ internal fun SettingsScreen(
                     SettingsDropdownRow(
                         title = stringResource(R.string.settings_icon_shape_title),
                         titleTag = ICON_SHAPE_TITLE_TAG,
+                        searchTarget = SettingsSearchTarget.IconShape,
                     ) { dropdownModifier ->
                         IconShapeDropdown(
                             selected = state.iconShape,
@@ -8409,6 +8475,7 @@ internal fun SettingsScreen(
                     SettingsDropdownRow(
                         title = stringResource(R.string.settings_icon_theme_title),
                         titleTag = ICON_THEME_TITLE_TAG,
+                        searchTarget = SettingsSearchTarget.IconTheme,
                     ) { dropdownModifier ->
                         IconThemeDropdown(
                             selected = state.iconTheme,
@@ -8418,6 +8485,7 @@ internal fun SettingsScreen(
                     }
                     // Here rather than under Dock: the size it sets is the app
                     // list's icon size as well as the dock's.
+                    Column(modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.IconsPerRow)) {
                     Text(
                         text = stringResource(R.string.settings_dock_icon_count_label, dockIconCount),
                         style = MaterialTheme.typography.titleMedium,
@@ -8434,11 +8502,12 @@ internal fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    }
                 }
                 SettingsSectionHeader(SettingsSection.Dock, sectionHeaderColor, recordSectionOffset(SettingsSection.Dock))
                 SectionCard {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.ShowDock),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8459,7 +8528,7 @@ internal fun SettingsScreen(
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.DockStyle),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8475,7 +8544,7 @@ internal fun SettingsScreen(
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.LandscapeDock),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8505,7 +8574,7 @@ internal fun SettingsScreen(
                 SettingsSectionHeader(SettingsSection.Search, sectionHeaderColor, recordSectionOffset(SettingsSection.Search))
                 SectionCard {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.SearchBar),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8521,7 +8590,7 @@ internal fun SettingsScreen(
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KeyboardAutoShow),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8538,7 +8607,7 @@ internal fun SettingsScreen(
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.SearchContacts),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8563,6 +8632,7 @@ internal fun SettingsScreen(
                         SettingsDropdownRow(
                             title = stringResource(R.string.settings_call_using_title),
                             titleTag = CALL_METHOD_TITLE_TAG,
+                        searchTarget = SettingsSearchTarget.CallUsing,
                         ) { dropdownModifier ->
                             CallMethodDropdown(
                                 selected = state.callMethod,
@@ -8572,7 +8642,7 @@ internal fun SettingsScreen(
                         }
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.SearchCalendar),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8605,7 +8675,7 @@ internal fun SettingsScreen(
                         onOpenKioskSettings = { subPage = SettingsSubPage.Kiosk },
                     )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.ShowAgenda),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8625,7 +8695,7 @@ internal fun SettingsScreen(
                 SettingsSectionHeader(SettingsSection.Privacy, sectionHeaderColor, recordSectionOffset(SettingsSection.Privacy))
                 SectionCard {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.Analytics),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -8644,6 +8714,8 @@ internal fun SettingsScreen(
                 }
             }
         }
+        }
+    }
     }
     if (hiddenAppsDialogVisible) {
         HiddenAppsDialog(
@@ -9100,9 +9172,10 @@ private fun AppListSortOrderDropdown(
 private fun SettingsDropdownRow(
     title: String,
     titleTag: String,
+    searchTarget: SettingsSearchTarget,
     dropdown: @Composable (Modifier) -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().settingsSearchTarget(searchTarget)) {
         val dropdownMaxWidth = maxWidth / 2
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -9384,15 +9457,14 @@ internal fun rememberBugReportTrigger(onShared: () -> Unit = {}): () -> Unit {
 @Composable
 private fun SettingsOverflowMenu(
     onOpenLauncherAppInfo: () -> Unit,
-    onOpenLicenses: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onReportBug: () -> Unit,
     // The icon sits in Settings' bare (uncarded) header row, so over the
     // wallpaper it needs the same wallpaper-hint contrast color as the title
     // next to it; the theme color stands when the wallpaper is off.
     iconTint: Color,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var aboutVisible by remember { mutableStateOf(false) }
-    val startBugReport = rememberBugReportTrigger()
     Box {
         IconButton(
             onClick = { expanded = true },
@@ -9414,7 +9486,7 @@ private fun SettingsOverflowMenu(
                 modifier = Modifier.testTag(SETTINGS_ABOUT_ACTION_TAG),
                 onClick = {
                     expanded = false
-                    aboutVisible = true
+                    onOpenAbout()
                 },
             )
             DropdownMenuItem(
@@ -9430,13 +9502,10 @@ private fun SettingsOverflowMenu(
                 modifier = Modifier.testTag(SETTINGS_REPORT_BUG_ACTION_TAG),
                 onClick = {
                     expanded = false
-                    startBugReport()
+                    onReportBug()
                 },
             )
         }
-    }
-    if (aboutVisible) {
-        AboutDialog(onDismiss = { aboutVisible = false }, onOpenLicenses = onOpenLicenses)
     }
 }
 
@@ -10016,3 +10085,115 @@ private const val SETTINGS_PREVIEW_CARD_CHROME_DP = 40
 // Android's standard notification dot, scaled down for the smaller
 // search-field gear icon.
 private const val PLAY_UPDATE_BADGE_SIZE_DP = 8
+
+/** Settings search's index, its text resolved for the current locale. */
+@Composable
+private fun rememberSettingsSearchEntries(): List<SettingsSearchEntry> {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    return remember(context, configuration) {
+        val res = context.resources
+        val pageTemplate = R.string.settings_search_location_page
+        SettingsSearchTarget.entries.map { target ->
+            val section = target.section?.let { res.getString(it.titleRes) }
+            val location = when {
+                target.isMenuItem -> res.getString(R.string.settings_search_location_menu)
+                section == null -> res.getString(R.string.settings_title)
+                target.page == SettingsSubPage.Folders ->
+                    res.getString(pageTemplate, section, res.getString(R.string.settings_folders_title))
+                target.page == SettingsSubPage.Kiosk ->
+                    res.getString(pageTemplate, section, res.getString(R.string.settings_kiosk_mode_title))
+                else -> section
+            }
+            SettingsSearchEntry(
+                target = target,
+                title = res.getString(target.titleRes),
+                location = location,
+                options = target.optionRes.map(res::getString),
+                keywords = target.keywordsRes?.let { res.getString(it) }
+                    ?.split(',')?.map(String::trim)?.filter(String::isNotEmpty).orEmpty(),
+            )
+        }
+    }
+}
+
+/** What a search result's setting is set to now, shown at the end of its row. */
+@Composable
+private fun settingsSearchValue(target: SettingsSearchTarget, state: LauncherUiState, iconsPerRow: Int): String? {
+    @Composable
+    fun onOff(on: Boolean) = stringResource(if (on) R.string.settings_state_on else R.string.settings_state_off)
+    return when (target) {
+        SettingsSearchTarget.AppListStyle -> stringResource(
+            when (state.appListLayout) {
+                AppListLayout.NameBeside -> R.string.settings_app_list_layout_option_name_beside
+                AppListLayout.NameBelow -> R.string.settings_app_list_layout_option_name_below
+                AppListLayout.IconOnly -> R.string.settings_app_list_layout_option_icon_only
+            },
+        )
+        SettingsSearchTarget.SortApps -> stringResource(
+            when (state.appListSortOrder) {
+                AppListSortOrder.Usage -> R.string.settings_app_list_sort_option_usage
+                AppListSortOrder.UsageReversed -> R.string.settings_app_list_sort_option_usage_reversed
+                AppListSortOrder.Alphabetical -> R.string.settings_app_list_sort_option_name
+                AppListSortOrder.AlphabeticalReversed -> R.string.settings_app_list_sort_option_name_reversed
+            },
+        )
+        SettingsSearchTarget.LetterStrip -> onOff(state.isLetterStripEnabled)
+        SettingsSearchTarget.Folders, SettingsSearchTarget.GroupIntoFolders -> onOff(state.isAppFoldersEnabled)
+        SettingsSearchTarget.AiSort -> onOff(state.isAiSortEnabled)
+        SettingsSearchTarget.PlaySortAuto -> onOff(state.playSort.isAutoEnabled)
+        SettingsSearchTarget.Theme -> stringResource(state.themeMode.labelRes())
+        SettingsSearchTarget.IconShape -> stringResource(state.iconShape.labelRes())
+        SettingsSearchTarget.IconTheme -> stringResource(state.iconTheme.labelRes())
+        SettingsSearchTarget.IconsPerRow -> iconsPerRow.toString()
+        SettingsSearchTarget.ShowDock -> onOff(state.isDockEnabled)
+        SettingsSearchTarget.WorkDock -> onOff(state.isWorkDockEnabled)
+        SettingsSearchTarget.DockStyle -> stringResource(
+            when (state.dockLayout) {
+                DockLayout.IconOnly -> R.string.settings_app_list_layout_option_icon_only
+                DockLayout.TitleBelow -> R.string.settings_app_list_layout_option_name_below
+            },
+        )
+        SettingsSearchTarget.LandscapeDock -> stringResource(
+            when (state.landscapeDockPosition) {
+                LandscapeDockPosition.Bottom -> R.string.settings_landscape_dock_position_option_bottom
+                LandscapeDockPosition.Right -> R.string.settings_landscape_dock_position_option_right
+                LandscapeDockPosition.BothSides -> R.string.settings_landscape_dock_position_option_both_sides
+            },
+        )
+        SettingsSearchTarget.SearchBar -> stringResource(
+            when (state.searchBarPosition) {
+                SearchBarPosition.Top -> R.string.settings_search_bar_position_option_top
+                SearchBarPosition.Bottom -> R.string.settings_search_bar_position_option_bottom
+            },
+        )
+        SettingsSearchTarget.KeyboardAutoShow -> onOff(state.isKeyboardAutoShown)
+        SettingsSearchTarget.SearchContacts -> onOff(state.isContactSearchEnabled)
+        SettingsSearchTarget.CallUsing -> stringResource(state.callMethod.labelRes())
+        SettingsSearchTarget.SearchCalendar -> onOff(state.isCalendarSearchEnabled)
+        SettingsSearchTarget.ShowWallpaper -> onOff(state.isWallpaperShown)
+        SettingsSearchTarget.HomeWidgets -> onOff(state.isHomeWidgetsShown)
+        SettingsSearchTarget.Kiosk, SettingsSearchTarget.KioskMode -> onOff(state.isKioskMode)
+        SettingsSearchTarget.ShowAgenda -> onOff(state.isAgendaEnabled)
+        SettingsSearchTarget.KioskLock -> onOff(state.isKioskLock)
+        SettingsSearchTarget.KioskWakeOnCamera -> onOff(state.isKioskDimWhenIdle)
+        SettingsSearchTarget.KioskWakeOnLight -> onOff(state.isKioskWakeOnLight)
+        SettingsSearchTarget.KioskLightLevel ->
+            stringResource(R.string.settings_kiosk_light_level_value, state.kioskLightWakeLux.roundToInt())
+        SettingsSearchTarget.KioskBlankWhenIdle -> onOff(state.isKioskBlankWhenIdle)
+        SettingsSearchTarget.KioskBlankAtNight -> onOff(state.isKioskBlankAtNight)
+        SettingsSearchTarget.Analytics -> onOff(state.isTelemetryEnabled)
+        SettingsSearchTarget.DefaultLauncher,
+        SettingsSearchTarget.HiddenApps,
+        SettingsSearchTarget.EditFolders,
+        SettingsSearchTarget.RestoreFolders,
+        SettingsSearchTarget.AiResort,
+        SettingsSearchTarget.PlaySortResort,
+        SettingsSearchTarget.Wallpaper,
+        SettingsSearchTarget.EditHomeWidgets,
+        SettingsSearchTarget.About,
+        SettingsSearchTarget.AppInfo,
+        SettingsSearchTarget.ReportBug,
+        -> null
+    }
+}

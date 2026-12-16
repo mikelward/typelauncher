@@ -112,7 +112,6 @@
     <string name="settings_title">ସେଟିଂସ୍</string>
     <string name="settings_done_button">ସମ୍ପନ୍ନ</string>
     <string name="settings_default_launcher_button">ଡିଫଲ୍ଟ ଲଞ୍ଚର୍ ଭାବେ ସେଟ୍ କରନ୍ତୁ</string>
-    <string name="settings_already_default_launcher_button">ପୂର୍ବରୁ ଡିଫଲ୍ଟ ଲଞ୍ଚର୍</string>
     <string name="settings_app_list_layout_title">ଆପ୍ ତାଲିକା ଶୈଳୀ</string>
     <string name="settings_app_list_layout_option_name_beside">ପାର୍ଶ୍ୱରେ ନାମ</string>
     <string name="settings_app_list_layout_option_name_below">ତଳେ ନାମ</string>

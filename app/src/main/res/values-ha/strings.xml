@@ -112,7 +112,6 @@
     <string name="settings_title">Saituna</string>
     <string name="settings_done_button">An gama</string>
     <string name="settings_default_launcher_button">Saita a matsayin mai ƙaddamarwa na asali</string>
-    <string name="settings_already_default_launcher_button">Tuni mai ƙaddamarwa na asali</string>
     <string name="settings_app_list_layout_title">Salon jerin manhajoji</string>
     <string name="settings_app_list_layout_option_name_beside">Suna a gefe</string>
     <string name="settings_app_list_layout_option_name_below">Suna a ƙasa</string>

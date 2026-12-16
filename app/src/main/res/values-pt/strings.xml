@@ -113,7 +113,6 @@
     <string name="settings_title">Configurações</string>
     <string name="settings_done_button">Concluído</string>
     <string name="settings_default_launcher_button">Definir como launcher padrão</string>
-    <string name="settings_already_default_launcher_button">Já é o launcher padrão</string>
     <string name="settings_app_list_layout_title">Estilo da lista de apps</string>
     <string name="settings_app_list_layout_option_name_beside">Nome ao lado</string>
     <string name="settings_app_list_layout_option_name_below">Nome abaixo</string>

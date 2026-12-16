@@ -111,7 +111,6 @@
     <string name="settings_title">設定</string>
     <string name="settings_done_button">完了</string>
     <string name="settings_default_launcher_button">既定のランチャーに設定</string>
-    <string name="settings_already_default_launcher_button">すでに既定のランチャー</string>
     <string name="settings_app_list_layout_title">アプリ一覧のスタイル</string>
     <string name="settings_app_list_layout_option_name_beside">名前を横に</string>
     <string name="settings_app_list_layout_option_name_below">名前を下に</string>

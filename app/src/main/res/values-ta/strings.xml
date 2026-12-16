@@ -112,7 +112,6 @@
     <string name="settings_title">அமைப்புகள்</string>
     <string name="settings_done_button">முடிந்தது</string>
     <string name="settings_default_launcher_button">இயல்புநிலை துவக்கியாக அமை</string>
-    <string name="settings_already_default_launcher_button">ஏற்கனவே இயல்புநிலை துவக்கி</string>
     <string name="settings_app_list_layout_title">பயன்பாட்டுப் பட்டியல் பாணி</string>
     <string name="settings_app_list_layout_option_name_beside">பெயர் பக்கத்தில்</string>
     <string name="settings_app_list_layout_option_name_below">பெயர் கீழே</string>

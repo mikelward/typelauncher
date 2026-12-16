@@ -164,7 +164,14 @@
       Folders and On/Off strings are English-only until approved. The
       Folders and Kiosk mode pages use Licenses' header (title, Back button
       on the right) rather than a back arrow. "Hidden apps" became a row
-      with a chevron, without a count. Next: mock a search/filter for Settings.
+      with a chevron, without a count.
+
+- [ ] **Settings search** (2026-12-16): "Set as default launcher" is gone
+      once Type Launcher is the default, rather than showing disabled as
+      "Already default launcher". The other words search knows for each
+      setting ("night mode" for Theme) are my guesses, English-only until
+      approved. No result count above the list, and the empty state is just
+      "No settings match …", without the mock's suggestion line.
 
 - [ ] **New built-in folders** (2026-11-19): from the maintainer's list,
       added Food, Government, Internet, Kids, Music, Pets & animals, Photos,

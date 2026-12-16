@@ -111,7 +111,6 @@
     <string name="settings_title">Cài đặt</string>
     <string name="settings_done_button">Xong</string>
     <string name="settings_default_launcher_button">Đặt làm trình khởi chạy mặc định</string>
-    <string name="settings_already_default_launcher_button">Đã là trình khởi chạy mặc định</string>
     <string name="settings_app_list_layout_title">Kiểu danh sách ứng dụng</string>
     <string name="settings_app_list_layout_option_name_beside">Tên bên cạnh</string>
     <string name="settings_app_list_layout_option_name_below">Tên bên dưới</string>

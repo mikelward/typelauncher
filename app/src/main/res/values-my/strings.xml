@@ -111,7 +111,6 @@
     <string name="settings_title">ဆက်တင်များ</string>
     <string name="settings_done_button">ပြီးပါပြီ</string>
     <string name="settings_default_launcher_button">မူရင်းလောင်ချာအဖြစ်သတ်မှတ်မည်</string>
-    <string name="settings_already_default_launcher_button">မူရင်းလောင်ချာဖြစ်ပြီးပါပြီ</string>
     <string name="settings_app_list_layout_title">အက်ပ်စာရင်း စတိုင်</string>
     <string name="settings_app_list_layout_option_name_beside">ဘေးတွင် အမည်</string>
     <string name="settings_app_list_layout_option_name_below">အောက်တွင် အမည်</string>
