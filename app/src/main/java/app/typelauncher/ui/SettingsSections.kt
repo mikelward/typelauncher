@@ -281,14 +281,16 @@ internal fun SettingsSubPageScaffold(
                 Text(stringResource(R.string.settings_licenses_back_button))
             }
         }
+        val scrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .settingsSearchVerticalScroll(scrollState)
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            content = content,
-        )
+        ) {
+            content()
+        }
     }
 }
 

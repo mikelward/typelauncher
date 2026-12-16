@@ -90,4 +90,32 @@ class SettingsSearchMatchTest {
         assertEquals("Re-Sort All Apps", settingsSearchKey("Re-sort all apps"))
         assertEquals("Don't", settingsSearchKey("don't"))
     }
+
+    @Test
+    fun aRowScrollsToJustBelowTheTop() {
+        assertEquals(492, settingsSearchScrollTarget(rowTop = 500, topMarginPx = 8))
+        assertEquals(0, settingsSearchScrollTarget(rowTop = 4, topMarginPx = 8))
+    }
+
+    @Test
+    fun thePageGrowsOnlyWhenItCantScrollFarEnough() {
+        // Long enough already: 2000 tall on an 800 screen scrolls 1200.
+        assertEquals(2000, settingsSearchPageHeight(contentHeight = 2000, reach = 300, viewportHeight = 800))
+        assertEquals(2000, settingsSearchPageHeight(contentHeight = 2000, reach = 0, viewportHeight = 800))
+        // Too short to scroll 1500: grows by 300.
+        assertEquals(2300, settingsSearchPageHeight(contentHeight = 2000, reach = 1500, viewportHeight = 800))
+        // Shorter than the screen: grows past its unused space too.
+        assertEquals(1100, settingsSearchPageHeight(contentHeight = 500, reach = 300, viewportHeight = 800))
+        // The keyboard closing makes the screen taller: the page grows with it.
+        assertEquals(2700, settingsSearchPageHeight(contentHeight = 2000, reach = 1500, viewportHeight = 1200))
+    }
+
+    @Test
+    fun aRowFlashesTwiceThenGoesDark() {
+        assertEquals(0f, settingsSearchFlashAlpha(0f), 0f)
+        assertEquals(1f, settingsSearchFlashAlpha(0.2f), 0.001f)
+        assertEquals(0f, settingsSearchFlashAlpha(0.5f), 0.001f)
+        assertEquals(1f, settingsSearchFlashAlpha(0.7f), 0.001f)
+        assertEquals(0f, settingsSearchFlashAlpha(1f), 0f)
+    }
 }

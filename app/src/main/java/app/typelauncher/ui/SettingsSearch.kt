@@ -2,6 +2,7 @@ package app.typelauncher
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,13 +13,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -33,6 +34,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -42,6 +48,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /**
  * Everything Settings search can find: each setting's title, where it lives,
@@ -438,8 +445,8 @@ private fun wordStartMatch(text: String, q: String, isOption: Boolean): Settings
 }
 
 /**
- * The row a search result asked for: the page scrolls it into view and flashes
- * it. Bumping [generation] repeats that for the same row.
+ * The row a search result asked for: the page scrolls it to the top and
+ * flashes it. Bumping [generation] repeats that for the same row.
  */
 @Stable
 internal class SettingsSearchFocus {
@@ -447,6 +454,21 @@ internal class SettingsSearchFocus {
         private set
     var generation: Int by mutableIntStateOf(0)
         private set
+
+    /** The scrolling page on screen, which a focused row scrolls to its top. */
+    internal var container: SettingsSearchScrollContainer? = null
+
+    /**
+     * How far the page must be able to scroll, so a row near the bottom (or on
+     * a page shorter than the screen) can still reach the top: the page grows
+     * blank space at its end to get there, against the screen's height as it
+     * is now, so the keyboard closing doesn't leave it short. Kept until the
+     * page leaves, so the page never jumps back while the user is looking at it.
+     */
+    var reachPx: Int by mutableIntStateOf(0)
+
+    /** A setting whose dropdown a result asked to open, once it is at the top. */
+    var opening: SettingsSearchTarget? by mutableStateOf(null)
 
     fun focus(target: SettingsSearchTarget) {
         this.target = target
@@ -458,42 +480,147 @@ internal class SettingsSearchFocus {
     }
 }
 
+internal class SettingsSearchScrollContainer(val scrollState: ScrollState) {
+    var coordinates: LayoutCoordinates? = null
+}
+
 internal val LocalSettingsSearchFocus = staticCompositionLocalOf<SettingsSearchFocus?> { null }
 
-/** How long a row a result opened stays lit before it fades. */
-private const val SETTINGS_SEARCH_FLASH_HOLD_MS = 600
-private const val SETTINGS_SEARCH_FLASH_FADE_MS = 1200
+// A row a result opened flashes twice, 600 ms in all, each flash up in the
+// first 40% of its time and fading over the rest: the same as StopDash's
+// National Rail key row (maintainer, 2026-10-16: three over 1.8 s was much
+// too long, three in 600 ms too aggressive).
+private const val SETTINGS_SEARCH_FLASHES = 2
+private const val SETTINGS_SEARCH_FLASH_MS = 600
+private const val SETTINGS_SEARCH_FLASH_UP = 0.4f
+
+/** A flashing row's highlight at [progress] (0 to 1) through its flashes: none before or after. */
+internal fun settingsSearchFlashAlpha(progress: Float): Float {
+    if (progress <= 0f || progress >= 1f) return 0f
+    val phase = (progress * SETTINGS_SEARCH_FLASHES) % 1f
+    return if (phase < SETTINGS_SEARCH_FLASH_UP) {
+        phase / SETTINGS_SEARCH_FLASH_UP
+    } else {
+        (1f - phase) / (1f - SETTINGS_SEARCH_FLASH_UP)
+    }
+}
+
+/** Room left above a row a result scrolled to the top, so it isn't flush. */
+private const val SETTINGS_SEARCH_TOP_MARGIN_DP = 8
+
+/**
+ * Scrolls a Settings page vertically, in place of `verticalScroll`, so a search
+ * result's row on it can scroll to the top: the page grows blank space at its
+ * end when the row is too near the bottom to get there.
+ */
+internal fun Modifier.settingsSearchVerticalScroll(scrollState: ScrollState): Modifier = composed {
+    val focus = LocalSettingsSearchFocus.current ?: return@composed Modifier.verticalScroll(scrollState)
+    val container = remember(scrollState) { SettingsSearchScrollContainer(scrollState) }
+    DisposableEffect(focus, container) {
+        focus.container = container
+        onDispose {
+            if (focus.container === container) focus.container = null
+            // The page is going (to the results, or another page): its end
+            // space goes with it.
+            focus.reachPx = 0
+        }
+    }
+    // The page's height on screen, taken before it scrolls; the content below
+    // grows to that plus how far it must scroll, in the same layout pass.
+    val viewport = remember { IntArray(1) }
+    Modifier
+        .layout { measurable, constraints ->
+            viewport[0] = if (constraints.hasBoundedHeight) constraints.maxHeight else 0
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }
+        .verticalScroll(scrollState)
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            val height = settingsSearchPageHeight(placeable.height, focus.reachPx, viewport[0])
+            layout(placeable.width, height) { placeable.place(0, 0) }
+        }
+        .onPlaced { container.coordinates = it }
+}
 
 /**
  * Marks the row a [SettingsSearchTarget] stands for, so a search result can
- * scroll to it and flash it. Outside Settings (no [LocalSettingsSearchFocus])
- * it does nothing.
+ * scroll it to the top of the page and flash it. Outside Settings (no
+ * [LocalSettingsSearchFocus]) it does nothing.
  */
 internal fun Modifier.settingsSearchTarget(target: SettingsSearchTarget): Modifier = composed {
     val focus = LocalSettingsSearchFocus.current ?: return@composed Modifier
-    val requester = remember { BringIntoViewRequester() }
     val flash = remember { Animatable(0f) }
+    val rowCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val color = MaterialTheme.colorScheme.primaryContainer
+    val topMarginPx = with(LocalDensity.current) { SETTINGS_SEARCH_TOP_MARGIN_DP.dp.roundToPx() }
     val isFocused = focus.target == target
     LaunchedEffect(isFocused, focus.generation) {
         if (!isFocused) return@LaunchedEffect
         // A row on a page that just opened, or on the page coming back from the
         // results, isn't placed until the next frame.
         withFrameNanos { }
-        requester.bringIntoView()
-        flash.snapTo(1f)
-        flash.animateTo(0f, tween(durationMillis = SETTINGS_SEARCH_FLASH_FADE_MS, delayMillis = SETTINGS_SEARCH_FLASH_HOLD_MS))
+        // The header's default-launcher button isn't on the scrolling page.
+        if (target != SettingsSearchTarget.DefaultLauncher) scrollRowToTop(focus, rowCoordinates[0], topMarginPx)
+        // A setting with options opens its menu, so the result goes straight to
+        // picking one.
+        if (target.optionRes.isNotEmpty()) focus.opening = target
+        flash.snapTo(0f)
+        flash.animateTo(1f, tween(durationMillis = SETTINGS_SEARCH_FLASH_MS, easing = LinearEasing))
+        flash.snapTo(0f)
         focus.clear(target)
     }
     Modifier
-        .bringIntoViewRequester(requester)
+        .onPlaced { rowCoordinates[0] = it }
         .drawBehind {
-            val alpha = flash.value
+            val alpha = settingsSearchFlashAlpha(flash.value)
             if (alpha > 0f) {
                 drawRoundRect(color.copy(alpha = alpha), cornerRadius = CornerRadius(8.dp.toPx()))
             }
         }
 }
+
+private suspend fun scrollRowToTop(focus: SettingsSearchFocus, row: LayoutCoordinates?, topMarginPx: Int) {
+    val container = focus.container ?: return
+    val content = container.coordinates ?: return
+    if (row == null || !row.isAttached || !content.isAttached) return
+    val rowTop = content.localPositionOf(row, Offset.Zero).y.roundToInt()
+    val target = settingsSearchScrollTarget(rowTop, topMarginPx)
+    val reach = maxOf(focus.reachPx, target)
+    if (reach != focus.reachPx) {
+        focus.reachPx = reach
+        // Let the page grow before scrolling into the new space.
+        withFrameNanos { }
+    }
+    container.scrollState.animateScrollTo(target)
+}
+
+/**
+ * Calls [open] when a search result for [target] has scrolled it to the top,
+ * for a dropdown to open its menu.
+ */
+@Composable
+internal fun OpenWhenSearchedFor(target: SettingsSearchTarget, open: () -> Unit) {
+    val focus = LocalSettingsSearchFocus.current ?: return
+    val opening = focus.opening
+    LaunchedEffect(opening) {
+        if (opening == target) {
+            focus.opening = null
+            open()
+        }
+    }
+}
+
+/** Where the page scrolls to put a row, [rowTop] down its content, at the top. */
+internal fun settingsSearchScrollTarget(rowTop: Int, topMarginPx: Int): Int = (rowTop - topMarginPx).coerceAtLeast(0)
+
+/**
+ * How tall a page whose content is [contentHeight] lays out, so it can scroll
+ * [reach] on a screen [viewportHeight] tall: the content, or that plus blank
+ * space when it falls short (a page shorter than the screen included).
+ */
+internal fun settingsSearchPageHeight(contentHeight: Int, reach: Int, viewportHeight: Int): Int =
+    if (reach <= 0) contentHeight else maxOf(contentHeight, reach + viewportHeight)
 
 /**
  * The results of a Settings search, in one flat list: each setting's title with
