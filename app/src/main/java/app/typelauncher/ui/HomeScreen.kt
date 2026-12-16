@@ -8197,7 +8197,7 @@ internal fun SettingsScreen(
                 headerOffsets = sectionOffsets,
                 scrollPosition = settingsScrollState.value,
                 slackPx = sectionSlackPx,
-                canScrollForward = settingsScrollState.canScrollForward,
+                maxScroll = settingsScrollState.maxValue,
             )
         }
     }
