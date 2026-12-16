@@ -334,6 +334,8 @@ internal fun TypeLauncherApp(
             playSortActions = remember(viewModel) {
                 PlaySortActions(
                     onStart = { chosen, unticked -> viewModel.startPlaySort(chosen, unticked = unticked) },
+                    onResume = viewModel::resumePlaySortNow,
+                    onCancel = viewModel::cancelPlaySort,
                     onDismissOffer = viewModel::dismissPlaySortOffer,
                     onAcknowledge = viewModel::acknowledgePlaySortResult,
                     onAutoChanged = viewModel::setPlaySortAutoEnabled,

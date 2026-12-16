@@ -1107,6 +1107,8 @@ internal fun OtherFolderAiNote(
 internal class PlaySortActions(
     // The ticked apps to look up, and the unticked ones, which are never looked up on their own.
     val onStart: (chosen: List<String>, unticked: List<String>) -> Unit = { _, _ -> },
+    val onResume: () -> Unit = {},
+    val onCancel: () -> Unit = {},
     val onDismissOffer: () -> Unit = {},
     val onAcknowledge: () -> Unit = {},
     val onAutoChanged: (Boolean) -> Unit = {},
@@ -1182,6 +1184,16 @@ internal fun PlaySortNote(state: PlaySortState, actions: PlaySortActions, onRevi
                     progress = { state.done.toFloat() / state.total },
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            Row(modifier = Modifier.align(Alignment.End)) {
+                TextButton(onClick = actions.onCancel, modifier = Modifier.testTag(PLAY_SORT_CANCEL_TAG)) {
+                    Text(stringResource(R.string.play_sort_cancel))
+                }
+                if (state.phase == PlaySortPhase.Paused) {
+                    TextButton(onClick = actions.onResume, modifier = Modifier.testTag(PLAY_SORT_RESUME_TAG)) {
+                        Text(stringResource(R.string.play_sort_resume))
+                    }
+                }
             }
         }
         state.phase == PlaySortPhase.Done -> Row(

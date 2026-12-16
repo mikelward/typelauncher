@@ -313,6 +313,92 @@ class LauncherViewModelPlaySortTest {
     }
 
     @Test
+    fun resumePlaySortNow_retriesImmediatelyWhilePaused() {
+        seedApp("Thermo", "com.example.thermo", installedFromPlay = true)
+        var calls = 0
+        val pauseWait = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val viewModel = startedViewModel(
+            fetch = { packageName ->
+                calls++
+                if (calls == 1) PlayLookup.SlowDown else PlayLookup.Found("HOUSE_AND_HOME").also { asked += packageName }
+            },
+            delay = { millis ->
+                waits += millis
+                if (millis == PLAY_SORT_RETRY_MILLIS) pauseWait.await()
+            },
+        )
+
+        viewModel.startPlaySort(listOf("com.example.thermo"))
+        idle()
+
+        assertEquals(PlaySortPhase.Paused, viewModel.uiState.value.playSort.phase)
+        assertEquals(1, calls)
+
+        viewModel.resumePlaySortNow()
+        idle()
+
+        assertEquals(2, calls)
+        assertEquals("HOUSE_AND_HOME", viewModel.uiState.value.playCategories["com.example.thermo"])
+        assertEquals(PlaySortPhase.Done, viewModel.uiState.value.playSort.phase)
+    }
+
+    @Test
+    fun cancelPlaySort_whilePaused_stopsClearsPendingAndDoesNotReoffer() {
+        seedApp("Thermo", "com.example.thermo", installedFromPlay = true)
+        seedApp("Oddity", "com.example.oddity", installedFromPlay = true)
+        val pauseWait = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val viewModel = startedViewModel(
+            fetch = { packageName ->
+                asked += packageName
+                if (packageName == "com.example.thermo") {
+                    PlayLookup.Found("HOUSE_AND_HOME")
+                } else {
+                    PlayLookup.SlowDown
+                }
+            },
+            delay = { millis ->
+                waits += millis
+                if (millis == PLAY_SORT_RETRY_MILLIS) pauseWait.await()
+            },
+        )
+
+        viewModel.startPlaySort(listOf("com.example.thermo", "com.example.oddity"))
+        idle()
+
+        assertEquals(PlaySortPhase.Paused, viewModel.uiState.value.playSort.phase)
+        assertEquals(listOf("com.example.oddity"), PlaySortStore(context).pending)
+
+        viewModel.cancelPlaySort()
+        idle()
+
+        val state = viewModel.uiState.value
+        assertEquals(PlaySortPhase.Idle, state.playSort.phase)
+        assertFalse(state.playSort.showOffer)
+        assertTrue(PlaySortStore(context).pending.isEmpty())
+        assertEquals("HOUSE_AND_HOME", state.playCategories["com.example.thermo"])
+        assertTrue("com.example.oddity" in PlaySortStore(context).dismissed)
+    }
+
+    @Test
+    fun cancelPlaySort_whileSorting_stopsAndClearsPending() {
+        seedApp("Thermo", "com.example.thermo", installedFromPlay = true)
+        val inFlight = kotlinx.coroutines.CompletableDeferred<PlayLookup>()
+        val viewModel = startedViewModel(fetch = { inFlight.await() })
+
+        viewModel.startPlaySort(listOf("com.example.thermo"))
+        idle()
+
+        assertEquals(PlaySortPhase.Sorting, viewModel.uiState.value.playSort.phase)
+
+        viewModel.cancelPlaySort()
+        idle()
+
+        assertEquals(PlaySortPhase.Idle, viewModel.uiState.value.playSort.phase)
+        assertTrue(PlaySortStore(context).pending.isEmpty())
+        assertFalse(viewModel.uiState.value.playSort.showOffer)
+    }
+
+    @Test
     fun notNow_hidesTheOfferUntilAnotherAppArrives() {
         seedApp("Thermo", "com.example.thermo", installedFromPlay = true)
         val viewModel = startedViewModel()
@@ -415,6 +501,7 @@ class LauncherViewModelPlaySortTest {
     private fun startedViewModel(
         fetch: (suspend (String) -> PlayLookup)? = null,
         aiModel: AppCategoryModel? = null,
+        delay: (suspend (Long) -> Unit)? = null,
     ): LauncherViewModel {
         val viewModel = LauncherViewModel(
             app = ApplicationProvider.getApplicationContext(),
@@ -429,7 +516,7 @@ class LauncherViewModelPlaySortTest {
                 }
             },
             installerOf = { packageName -> if (packageName in fromPlay) GOOGLE_PLAY_INSTALLER else null },
-            playSortDelay = { millis -> waits += millis },
+            playSortDelay = { millis -> delay?.invoke(millis) ?: run { waits += millis } },
             playCatalog = {
                 catalogRead?.await()
                 catalog
