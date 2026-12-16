@@ -5381,7 +5381,8 @@ internal class LauncherViewModel(
                         candidates = candidates,
                         showOffer = now.isAppFoldersEnabled && !auto && !aiBusy &&
                             (newApps.isNotEmpty() || reoffer) &&
-                            now.playSort.phase != PlaySortPhase.Sorting,
+                            now.playSort.phase != PlaySortPhase.Sorting &&
+                            now.playSort.phase != PlaySortPhase.Paused,
                     ),
                     guessCheck = if (now.isAppFoldersEnabled && !aiBusy) liveGuesses else emptyList(),
                 )
@@ -5502,25 +5503,76 @@ internal class LauncherViewModel(
         playSortStore.pending = (playSortStore.pending + packageNames).distinct()
         playSortStore.hasUsed = true
         _uiState.update { state ->
+            val active = state.playSort.phase == PlaySortPhase.Sorting || state.playSort.phase == PlaySortPhase.Paused
             state.copy(
                 playSort = state.playSort.copy(
                     showOffer = false,
                     hasUsed = true,
-                    phase = PlaySortPhase.Sorting,
-                    done = if (state.playSort.phase == PlaySortPhase.Sorting) state.playSort.done else 0,
-                    total = if (state.playSort.phase == PlaySortPhase.Sorting) {
+                    phase = if (state.playSort.phase == PlaySortPhase.Paused && playSortJob?.isActive == true) {
+                        PlaySortPhase.Paused
+                    } else {
+                        PlaySortPhase.Sorting
+                    },
+                    done = if (active) state.playSort.done else 0,
+                    total = if (active) {
                         state.playSort.done + playSortStore.pending.size
                     } else {
                         playSortStore.pending.size
                     },
-                    sorted = if (state.playSort.phase == PlaySortPhase.Sorting) state.playSort.sorted else 0,
-                    unsorted = if (state.playSort.phase == PlaySortPhase.Sorting) state.playSort.unsorted else 0,
-                    reviewed = if (state.playSort.phase == PlaySortPhase.Sorting) state.playSort.reviewed else emptyList(),
+                    sorted = if (active) state.playSort.sorted else 0,
+                    unsorted = if (active) state.playSort.unsorted else 0,
+                    reviewed = if (active) state.playSort.reviewed else emptyList(),
                 ),
             )
         }
         logState("startPlaySort count=%s", packageNames.size)
         resumePlaySort()
+    }
+
+    /** Retries paused Google Play lookups right away instead of waiting for the retry delay. */
+    fun resumePlaySortNow() {
+        if (_uiState.value.playSort.phase != PlaySortPhase.Paused) return
+        if (playSortStore.pending.isEmpty()) {
+            _uiState.update { state -> state.copy(playSort = state.playSort.copy(phase = PlaySortPhase.Idle)) }
+            return
+        }
+        playSortJob?.cancel()
+        playSortJob = null
+        _uiState.update { state -> state.copy(playSort = state.playSort.copy(phase = PlaySortPhase.Sorting)) }
+        logState("resumePlaySortNow pending=%s", playSortStore.pending.size)
+        resumePlaySort()
+    }
+
+    /**
+     * Cancels in-progress or paused Google Play lookups and clears the saved
+     * queue. Remaining unlooked-up apps are marked dismissed so neither the
+     * offer nor "Sort new apps" restarts them immediately.
+     */
+    fun cancelPlaySort() {
+        val phase = _uiState.value.playSort.phase
+        if (phase != PlaySortPhase.Sorting && phase != PlaySortPhase.Paused) return
+        val remaining = playSortStore.pending
+        playSortJob?.cancel()
+        playSortJob = null
+        playSortSilent = false
+        playSortStore.pending = emptyList()
+        if (remaining.isNotEmpty()) {
+            playSortStore.dismissed = playSortStore.dismissed + remaining
+        }
+        _uiState.update { state ->
+            state.copy(
+                playSort = state.playSort.copy(
+                    phase = PlaySortPhase.Idle,
+                    done = 0,
+                    total = 0,
+                    sorted = 0,
+                    unsorted = 0,
+                    reviewed = emptyList(),
+                ),
+            )
+        }
+        logState("cancelPlaySort remaining=%s", remaining.size)
+        refreshPlaySort()
     }
 
     private fun resumePlaySort() {

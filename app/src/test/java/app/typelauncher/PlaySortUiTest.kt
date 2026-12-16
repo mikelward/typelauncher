@@ -115,6 +115,34 @@ class PlaySortUiTest {
     }
 
     @Test
+    fun paused_offersResumeAndCancel() {
+        var resumed = false
+        var cancelled = false
+        compose(
+            PlaySortState(phase = PlaySortPhase.Paused, done = 2, total = 5),
+            PlaySortActions(onResume = { resumed = true }, onCancel = { cancelled = true }),
+        )
+        composeRule.onNodeWithText("Sorting paused, will finish later").assertExists()
+        composeRule.onNodeWithTag(PLAY_SORT_RESUME_TAG).performClick()
+        assertTrue(resumed)
+        composeRule.onNodeWithTag(PLAY_SORT_CANCEL_TAG).performClick()
+        assertTrue(cancelled)
+    }
+
+    @Test
+    fun sorting_offersCancelWithoutResume() {
+        var cancelled = false
+        compose(
+            PlaySortState(phase = PlaySortPhase.Sorting, done = 2, total = 5),
+            PlaySortActions(onCancel = { cancelled = true }),
+        )
+        composeRule.onNodeWithText("Sorting with Google Play… 2 of 5").assertExists()
+        composeRule.onNodeWithTag(PLAY_SORT_RESUME_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(PLAY_SORT_CANCEL_TAG).performClick()
+        assertTrue(cancelled)
+    }
+
+    @Test
     fun guessCheck_noteOpensTheSameSheet_withItsOwnTitleAndGroups() {
         val home = AppFolderDef.builtIn(AppCategory.Home)
         val otherFolder = AppFolderDef.builtIn(AppCategory.Other)
