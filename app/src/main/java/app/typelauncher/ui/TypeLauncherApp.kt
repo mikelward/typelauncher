@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
@@ -79,6 +80,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -734,11 +736,9 @@ internal fun TypeLauncherApp(
         ) {
             if (imeVisible) hasSeenVisibleImeThisEntry = true
         }
-        // Held by `rememberUpdatedState` so the LaunchedEffects below — whose
-        // keys deliberately exclude `state.keyboardReservation` to avoid
-        // re-launching every time the persistence callback fires back into
-        // state — still read the freshest value when their `delay` resumes.
-        val currentReservation by rememberUpdatedState(state.keyboardReservation)
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
+        val isWindowFocused = LocalWindowInfo.current.isWindowFocused
         LaunchedEffect(state.keyboardReservation, currentConfigFingerprint, hasSeenVisibleImeThisEntry) {
             val reservation = state.keyboardReservation
             if (!reservation.appliesUnder(currentConfigFingerprint)) return@LaunchedEffect
@@ -761,55 +761,17 @@ internal fun TypeLauncherApp(
                 entryKeyboardBottomPx = candidate
             }
         }
-        // Persist the keyboard's settled height, keyed on the *visible* IME
-        // bottom inset (`WindowInsets.ime`) rather than its animation target.
-        // A multi-stage open — the suggestion strip animating in then
-        // collapsing — makes `imeAnimationTarget` momentarily aim above the
-        // height the keyboard ultimately rests at. The previous target-keyed
-        // growth path debounced that target, but a target that holds steady
-        // above the settled height for the whole open animation (longer than
-        // the debounce) was persisted anyway, then adopted grow-biased into
-        // `entryKeyboardBottomPx` — floating the dock ~30dp above the keyboard
-        // for the rest of the entry on a quick carousel swipe-back. The
-        // visible inset only passes through that peak for a frame or two before
-        // settling, so each climbing/peaking value re-keys this effect and
-        // cancels the pending delay; only a height the keyboard actually holds
-        // still at survives the debounce. `imeVisible` is required so the
-        // reading is ground-truthed, not a still-settling target. Shrinks wait
-        // [IME_SHRINK_DEBOUNCE_MS] longer than growths so a transient inset dip
-        // during an IME layout swap cannot pull the reservation down before the
-        // keyboard settles back.
-        LaunchedEffect(imeBottomPx, imeVisible, currentConfigFingerprint) {
-            if (!imeVisible) return@LaunchedEffect
-            if (imeBottomPx <= currentConfigFingerprint.navBottomPx) return@LaunchedEffect
-            val sameConfig = currentReservation.configFingerprint == currentConfigFingerprint
-            val shrinking = sameConfig && imeBottomPx < currentReservation.bottomPx
-            delay(if (shrinking) IME_SHRINK_DEBOUNCE_MS else IME_GROWTH_DEBOUNCE_MS)
-            resolveKeyboardReservation(
-                settledImeBottomPx = imeBottomPx,
-                config = currentConfigFingerprint,
-                current = currentReservation,
-            )?.let(onKeyboardReservationChanged)
-        }
-        // Remember whether the keyboard, once settled, takes any screen space.
-        // A floating keyboard (e.g. Gboard's floating mode) reports itself
-        // visible with no inset; the reservation path above ignores it, so
-        // without this the last docked height would keep hiding the landscape
-        // search box and reserving room nothing fills. Debounced like a shrink
-        // so a docked keyboard's first open frames (inset still 0) can't flip
-        // it; `observeKeyboardFloating` also requires the animation target to
-        // stay low. A keyboard that doesn't report itself visible while
-        // floating simply never records it.
-        LaunchedEffect(imeBottomPx, imeTargetBottomPx, imeVisible, navBottomPx) {
-            val floating = observeKeyboardFloating(
-                imeVisible = imeVisible,
-                imeBottomPx = imeBottomPx,
-                imeTargetBottomPx = imeTargetBottomPx,
-                navBottomPx = navBottomPx,
-            ) ?: return@LaunchedEffect
-            delay(IME_SHRINK_DEBOUNCE_MS)
-            onKeyboardFloatingChanged(floating)
-        }
+        PersistSettledKeyboardGeometry(
+            imeVisible = imeVisible,
+            imeBottomPx = imeBottomPx,
+            imeTargetBottomPx = imeTargetBottomPx,
+            currentConfigFingerprint = currentConfigFingerprint,
+            currentReservation = state.keyboardReservation,
+            isWindowFocused = isWindowFocused,
+            lifecycleState = lifecycleState,
+            onKeyboardReservationChanged = onKeyboardReservationChanged,
+            onKeyboardFloatingChanged = onKeyboardFloatingChanged,
+        )
         // In the cramped-landscape [HomeLandscapeTier.Compact] state the search box
         // is hidden by default; a pull-up (routed to `keyboardShowRequests`)
         // reveals it on demand. In [HomeLandscapeTier.DockNoKeyboard] the box is
@@ -876,7 +838,6 @@ internal fun TypeLauncherApp(
             LauncherDebugLog.event("Home imeVisible=%s", imeVisible)
             if (imeVisible) keyboardSeenThisHomePresence = true
         }
-        val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
                 // Reset on ON_STOP (fully backgrounded) so the retained
@@ -2675,3 +2636,88 @@ internal fun resolveLauncherGestureOwner(
         else -> LauncherGestureOwner.Undecided
     }
 }
+
+@Composable
+internal fun PersistSettledKeyboardGeometry(
+    imeVisible: Boolean,
+    imeBottomPx: Int,
+    imeTargetBottomPx: Int,
+    currentConfigFingerprint: KeyboardReservationConfig,
+    currentReservation: KeyboardReservation,
+    isWindowFocused: Boolean,
+    lifecycleState: Lifecycle.State,
+    onKeyboardReservationChanged: (KeyboardReservation) -> Unit,
+    onKeyboardFloatingChanged: (Boolean) -> Unit,
+) {
+    // Only trust IME insets while this window is actually focused and resumed.
+    // When the user launches an app while the keyboard is still opening, Android
+    // stops delivering inset updates to the stopped launcher window, leaving
+    // `imeVisible` frozen at `true` with `0px` or a mid-animation height. If
+    // the debounce timers kept running in the background they would persist
+    // `isKeyboardFloating = true` or shrink the cached reservation to that
+    // partial height, forcing the next Home return to paint without its
+    // reserved keyboard space and jump once the keyboard opens.
+    val isImeObservationActive = isWindowFocused && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    // Held by `rememberUpdatedState` so the LaunchedEffects below — whose
+    // keys deliberately exclude `currentReservation` to avoid re-launching
+    // every time the persistence callback fires back into state — still read
+    // the freshest value when their `delay` resumes.
+    val latestReservation by rememberUpdatedState(currentReservation)
+    val latestOnReservationChanged by rememberUpdatedState(onKeyboardReservationChanged)
+    val latestOnFloatingChanged by rememberUpdatedState(onKeyboardFloatingChanged)
+    val navBottomPx = currentConfigFingerprint.navBottomPx
+
+    // Persist the keyboard's settled height, keyed on the *visible* IME
+    // bottom inset (`WindowInsets.ime`) rather than its animation target.
+    // A multi-stage open — the suggestion strip animating in then
+    // collapsing — makes `imeAnimationTarget` momentarily aim above the
+    // height the keyboard ultimately rests at. The previous target-keyed
+    // growth path debounced that target, but a target that holds steady
+    // above the settled height for the whole open animation (longer than
+    // the debounce) was persisted anyway, then adopted grow-biased into
+    // `entryKeyboardBottomPx` — floating the dock ~30dp above the keyboard
+    // for the rest of the entry on a quick carousel swipe-back. The
+    // visible inset only passes through that peak for a frame or two before
+    // settling, so each climbing/peaking value re-keys this effect and
+    // cancels the pending delay; only a height the keyboard actually holds
+    // still at survives the debounce. `imeVisible` is required so the
+    // reading is ground-truthed, not a still-settling target. Shrinks wait
+    // [IME_SHRINK_DEBOUNCE_MS] longer than growths so a transient inset dip
+    // during an IME layout swap cannot pull the reservation down before the
+    // keyboard settles back.
+    LaunchedEffect(imeBottomPx, imeVisible, currentConfigFingerprint, isImeObservationActive) {
+        if (!isImeObservationActive) return@LaunchedEffect
+        if (!imeVisible) return@LaunchedEffect
+        if (imeBottomPx <= navBottomPx) return@LaunchedEffect
+        val sameConfig = latestReservation.configFingerprint == currentConfigFingerprint
+        val shrinking = sameConfig && imeBottomPx < latestReservation.bottomPx
+        delay(if (shrinking) IME_SHRINK_DEBOUNCE_MS else IME_GROWTH_DEBOUNCE_MS)
+        resolveKeyboardReservation(
+            settledImeBottomPx = imeBottomPx,
+            config = currentConfigFingerprint,
+            current = latestReservation,
+        )?.let(latestOnReservationChanged)
+    }
+
+    // Remember whether the keyboard, once settled, takes any screen space.
+    // A floating keyboard (e.g. Gboard's floating mode) reports itself
+    // visible with no inset; the reservation path above ignores it, so
+    // without this the last docked height would keep hiding the landscape
+    // search box and reserving room nothing fills. Debounced like a shrink
+    // so a docked keyboard's first open frames (inset still 0) can't flip
+    // it; `observeKeyboardFloating` also requires the animation target to
+    // stay low. A keyboard that doesn't report itself visible while
+    // floating simply never records it.
+    LaunchedEffect(imeBottomPx, imeTargetBottomPx, imeVisible, navBottomPx, isImeObservationActive) {
+        if (!isImeObservationActive) return@LaunchedEffect
+        val floating = observeKeyboardFloating(
+            imeVisible = imeVisible,
+            imeBottomPx = imeBottomPx,
+            imeTargetBottomPx = imeTargetBottomPx,
+            navBottomPx = navBottomPx,
+        ) ?: return@LaunchedEffect
+        delay(IME_SHRINK_DEBOUNCE_MS)
+        latestOnFloatingChanged(floating)
+    }
+}
+
