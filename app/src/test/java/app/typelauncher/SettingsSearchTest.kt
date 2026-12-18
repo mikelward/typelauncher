@@ -1,5 +1,8 @@
 package app.typelauncher
 
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
@@ -25,9 +28,11 @@ class SettingsSearchTest {
     val composeRule = createComposeRule()
 
     private var appInfoOpened = 0
+    private lateinit var dispatcher: OnBackPressedDispatcher
 
     private fun show(state: LauncherUiState = LauncherUiState()) {
         composeRule.setContent {
+            dispatcher = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
             TypeLauncherTheme {
                 SettingsScreen(
                     state = state,
@@ -140,6 +145,33 @@ class SettingsSearchTest {
         val back = composeRule.onNodeWithTag(SETTINGS_SUBPAGE_BACK_BUTTON_TAG).fetchSemanticsNode().boundsInRoot
         val row = composeRule.onNodeWithTag(KIOSK_BLANK_AT_NIGHT_SWITCH_TAG).fetchSemanticsNode().boundsInRoot
         assertTrue((row.top - back.bottom) / composeRule.density.density in 0f..48f)
+    }
+
+    @Test
+    fun aBackSwipeLeavesTheSearchedRowWhereItWas() {
+        // Settings, revealed under the swipe, mustn't take the page's end
+        // space: the row would drop, and stay dropped if the swipe is cancelled
+        // (Codex on PR #941).
+        show(LauncherUiState(isHomeWidgetsShown = true, isKioskMode = true))
+        search("night")
+        result(SettingsSearchTarget.KioskBlankAtNight).performClick()
+        composeRule.waitForIdle()
+        fun rowBelowBack(): Float {
+            val back = composeRule.onNodeWithTag(SETTINGS_SUBPAGE_BACK_BUTTON_TAG).fetchSemanticsNode().boundsInRoot
+            val row = composeRule.onNodeWithTag(KIOSK_BLANK_AT_NIGHT_SWITCH_TAG).fetchSemanticsNode().boundsInRoot
+            return (row.top - back.bottom) / composeRule.density.density
+        }
+        val swipe = { progress: Float ->
+            BackEventCompat(touchX = 0f, touchY = 0f, progress = progress, swipeEdge = BackEventCompat.EDGE_LEFT)
+        }
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(swipe(0f))
+            dispatcher.dispatchOnBackProgressed(swipe(0.4f))
+        }
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { dispatcher.dispatchOnBackCancelled() }
+        composeRule.waitForIdle()
+        assertTrue(rowBelowBack() in 0f..48f)
     }
 
     @Test

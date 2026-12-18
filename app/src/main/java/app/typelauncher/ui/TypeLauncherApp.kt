@@ -15,6 +15,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -550,7 +551,8 @@ internal fun TypeLauncherApp(
         )
     }
     // Back closes the topmost launcher surface — the settings page (which
-    // overlays the whole carousel when open), then the widget picker, then
+    // overlays the whole carousel when open; its PageHost, composed after this
+    // handler, owns that Back and draws it as the swipe moves), then the widget picker, then
     // an open recents tray — before falling through to the system. Without
     // an in-app handler the system default for back is Activity.finish():
     // as the default home the system immediately relaunches the finished
@@ -570,11 +572,10 @@ internal fun TypeLauncherApp(
     val editingHomeWidgetsOnHome = state.isEditingHomeWidgets &&
         state.destination is LauncherDestination.Home
     BackHandler(
-        enabled = state.isSettingsOpen || state.isAddingWidget || state.isRecentsOpen ||
+        enabled = state.isAddingWidget || state.isRecentsOpen ||
             contactActionsOnHome || editingHomeWidgetsOnHome,
     ) {
         when {
-            state.isSettingsOpen -> onCloseSettings()
             state.isAddingWidget -> onDismissWidgetPicker()
             // Pop the in-list contact-actions mode: step two → step one → out.
             contactActionsOnHome -> onContactActionsBack()
@@ -951,7 +952,16 @@ internal fun TypeLauncherApp(
                 modifier = Modifier
                     .fillMaxSize(),
             ) {
-                if (state.isSettingsOpen) {
+                // Settings opens over the launcher and closes back to it with the
+                // short slide and fade, a back swipe drawing the close as it moves.
+                PageHost(
+                    page = state.isSettingsOpen,
+                    depth = { settingsShown -> if (settingsShown) 1 else 0 },
+                    backTo = if (state.isSettingsOpen) false else null,
+                    onBack = { onCloseSettings() },
+                    contentKey = { settingsShown -> if (settingsShown) "settings" else "launcher" },
+                ) { settingsShown ->
+                if (settingsShown) {
                     SettingsScreen(
                         state = state,
                         innerPadding = innerPadding,
@@ -1006,6 +1016,13 @@ internal fun TypeLauncherApp(
                         onDismissCrash = onDismissCrashBanner,
                         settingsPlace = settingsPlace,
                     )
+                } else if (state.isKioskActive && !LocalPageOnTop.current) {
+                    // Beneath Settings (the slide, or a back swipe the user may
+                    // still cancel) the kiosk display is a plain black page: it
+                    // hides the bars, holds the screen on, sets the brightness and
+                    // shows over the lock screen, all for the window Settings is
+                    // still using, so it starts once it is on top.
+                    Box(Modifier.fillMaxSize().background(Color.Black))
                 } else if (state.isKioskActive) {
                     KioskScreen(
                         widgetIds = state.homeWidgetIds,
@@ -1300,6 +1317,7 @@ internal fun TypeLauncherApp(
                             )
                         }
                     }
+                }
                 }
             }
         }

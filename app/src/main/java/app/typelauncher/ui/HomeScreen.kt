@@ -928,7 +928,9 @@ internal fun HomeScreen(
     // revealed the box in a landscape state that keeps the keyboard down
     // (Compact or DockNoKeyboard) — a pull-up is an explicit request, so it
     // shows the keyboard even with auto-show off.
-    val autoShowKeyboard = isHome && (
+    // Only while the launcher is on top: composed under Settings for a back
+    // swipe the user may still cancel, it raises no keyboard over Settings.
+    val autoShowKeyboard = isHome && LocalPageOnTop.current && (
         (state.isKeyboardAutoShown && landscapeTier == HomeLandscapeTier.Full) ||
             (searchRevealed && landscapeTier != HomeLandscapeTier.Full)
         )
@@ -3127,7 +3129,8 @@ internal fun DockFolderInPlace(
     companionDropTarget: DockDropTarget? = null,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(enabled = true, onBack = onClose)
+    // Only on the page on top: beneath Settings opening over it, Back is Settings'.
+    BackHandler(enabled = LocalPageOnTop.current, onBack = onClose)
     val slots = dockFolderSlots(folder.members.size, dockIconCount, visibleRows, isSortReversed)
     // A reversed folder opens at its bottom, where rank 1 is; the scroll clamps
     // the start to the real end.
@@ -7977,10 +7980,6 @@ internal fun SettingsScreen(
     // than remembered so a rotation partway down the list doesn't drop the user
     // back into Settings.
     var licensesVisible by rememberSaveable { mutableStateOf(false) }
-    if (licensesVisible) {
-        LicensesScreen(innerPadding = innerPadding, onBack = { licensesVisible = false })
-        return
-    }
     val configuration = LocalConfiguration.current
     // Derive the slider's range, value, and the preview's icon size from the
     // short screen edge and the persisted target icon size, so Settings shows
@@ -8026,7 +8025,11 @@ internal fun SettingsScreen(
     // page's bare texts and the bars would keep the old wallpaper's contrast
     // until Settings was closed.
     val wallpaperColorsGeneration = rememberWallpaperColorsGeneration(state.isWallpaperShown)
-    LaunchedEffect(state.isWallpaperShown, wallpaperColorsGeneration) {
+    // The bars are the page on top's: keyed on it too, so Settings sets them
+    // again when it comes back on top.
+    val settingsOnTop = LocalPageOnTop.current
+    LaunchedEffect(state.isWallpaperShown, wallpaperColorsGeneration, settingsOnTop) {
+        if (!settingsOnTop) return@LaunchedEffect
         if (!state.isWallpaperShown) {
             wallpaperDarkText = null
             return@LaunchedEffect
@@ -8092,8 +8095,27 @@ internal fun SettingsScreen(
     if (aboutVisible) {
         AboutDialog(onDismiss = { aboutVisible = false }, onOpenLicenses = { licensesVisible = true })
     }
-    when (subPage) {
-        SettingsSubPage.Folders -> {
+    // Each page opens over Settings and closes back to it with the short slide
+    // and fade, a back swipe drawing the close as it moves.
+    val settingsPage = when {
+        licensesVisible -> SettingsPage.Licenses
+        subPage == SettingsSubPage.Folders -> SettingsPage.Folders
+        subPage == SettingsSubPage.Kiosk -> SettingsPage.Kiosk
+        else -> SettingsPage.Main
+    }
+    PageHost(
+        page = settingsPage,
+        depth = { if (it == SettingsPage.Main) 0 else 1 },
+        backTo = if (settingsPage == SettingsPage.Main) null else SettingsPage.Main,
+        onBack = {
+            licensesVisible = false
+            subPage = null
+        },
+        contentKey = { it.name },
+    ) { shown ->
+    when (shown) {
+        SettingsPage.Licenses -> LicensesScreen(innerPadding = innerPadding, onBack = { licensesVisible = false })
+        SettingsPage.Folders -> {
             CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
             SettingsSubPageScaffold(
                 title = stringResource(R.string.settings_folders_title),
@@ -8119,9 +8141,8 @@ internal fun SettingsScreen(
                 }
                 }
             }
-            return
         }
-        SettingsSubPage.Kiosk -> {
+        SettingsPage.Kiosk -> {
             CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
             SettingsSubPageScaffold(
                 title = stringResource(R.string.settings_kiosk_mode_title),
@@ -8154,10 +8175,8 @@ internal fun SettingsScreen(
                 }
                 }
             }
-            return
         }
-        null -> Unit
-    }
+        SettingsPage.Main -> {
     // Settings is a long page on every device, and its last visible row used to
     // sit flush against the bottom edge with nothing to say more followed. Same
     // top/bottom chevrons the apps list, the open dock folder, and the recents
@@ -8803,7 +8822,13 @@ internal fun SettingsScreen(
             onDismiss = { hiddenAppsDialogVisible = false },
         )
     }
+        }
+    }
+    }
 }
+
+/** The pages of Settings: the page itself, and those it opens in place of itself. */
+private enum class SettingsPage { Main, Folders, Kiosk, Licenses }
 
 /**
  * Room kept under the pinned alerts for the search field (56dp and its 8dp

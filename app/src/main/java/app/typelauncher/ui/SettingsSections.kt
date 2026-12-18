@@ -1,6 +1,5 @@
 package app.typelauncher
 
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -292,8 +291,7 @@ internal fun SettingsNavRow(
 /**
  * A page Settings opens in place of itself, with the same header shape as
  * Settings and Licenses: the title on the left, the way back on the right.
- * System Back returns to Settings too: this handler sits below
- * TypeLauncherApp's settings-wide one, so it wins while the page is up.
+ * System Back returns to Settings too, through SettingsScreen's PageHost.
  */
 @Composable
 internal fun SettingsSubPageScaffold(
@@ -305,7 +303,6 @@ internal fun SettingsSubPageScaffold(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    BackHandler(enabled = true, onBack = onBack)
     Column(
         modifier = modifier
             .fillMaxSize()

@@ -3,7 +3,6 @@ package app.typelauncher
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -118,10 +117,8 @@ internal fun LicensesContent(
     onBack: () -> Unit,
     onOpenLicenseUrl: (String) -> Unit = {},
 ) {
-    // Back returns to Settings rather than closing it: this handler sits below
-    // TypeLauncherApp's settings-wide one in the composition, so it wins while
-    // the page is up.
-    BackHandler(enabled = true, onBack = onBack)
+    // Back returns to Settings rather than closing it, through SettingsScreen's
+    // PageHost.
     // The tapped component's stable id, if any — its details fill the dialog
     // below. Saved (not a plain remember) so an open dialog survives rotation
     // and process death; resolved back to the library once the list is loaded.
