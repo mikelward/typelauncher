@@ -344,11 +344,6 @@ internal enum class SettingsSearchTarget(
         SettingsSection.Privacy,
         keywordsRes = R.string.settings_search_keywords_analytics,
     ),
-    EarlyKeyboardOpen(
-        R.string.settings_early_keyboard_open_title,
-        SettingsSection.Experimental,
-        keywordsRes = R.string.settings_search_keywords_early_keyboard_open,
-    ),
     // The overflow menu's items: a result does what the item does.
     About(
         R.string.settings_about_action,

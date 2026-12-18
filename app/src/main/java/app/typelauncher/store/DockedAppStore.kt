@@ -582,19 +582,6 @@ internal class DockSettingsStore(context: Context) {
         }
 
     /**
-     * Experimental Testing-section toggle: when `true` (default `false`),
-     * `MainActivity.onResume` pre-arms `WindowInsetsController.show(ime())`
-     * on warm Home returns rather than waiting for `onWindowFocusChanged(true)`.
-     */
-    var isEarlyKeyboardOpenEnabled: Boolean
-        get() = sharedPreferences.getBoolean(KEY_EARLY_KEYBOARD_OPEN, false)
-        set(value) {
-            sharedPreferences.edit()
-                .putBoolean(KEY_EARLY_KEYBOARD_OPEN, value)
-                .apply()
-        }
-
-    /**
      * Whether the last settled keyboard floated (took no screen space). A
      * property of the keyboard app's mode, not of the configuration, so one
      * flag rather than a per-configuration reservation. Defaults off: a
@@ -1070,7 +1057,6 @@ internal class DockSettingsStore(context: Context) {
         const val KEY_LETTER_STRIP = "letter_strip"
         const val KEY_GRID_OFFER_ANSWERED = "grid_offer_answered"
         const val KEY_KEYBOARD_AUTO_SHOWN = "keyboard_auto_shown"
-        const val KEY_EARLY_KEYBOARD_OPEN = "early_keyboard_open"
         const val KEY_SEARCH_BAR_POSITION = "search_bar_position"
         const val KEY_KEYBOARD_FLOATING = "keyboard_floating"
         const val KEY_SHOW_WALLPAPER = "show_wallpaper"
