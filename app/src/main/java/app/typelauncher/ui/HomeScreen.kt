@@ -7936,6 +7936,7 @@ internal fun SettingsScreen(
     onDeleteAppFolder: (AppFolderDef) -> Unit = {},
     onMergeAppFolder: (AppFolderDef, AppFolderDef) -> Unit = { _, _ -> },
     onKeyboardAutoShownChanged: (Boolean) -> Unit = {},
+    onEarlyKeyboardOpenChanged: (Boolean) -> Unit = {},
     onSearchBarPositionChanged: (SearchBarPosition) -> Unit = {},
     onWallpaperShownChanged: (Boolean) -> Unit = {},
     onChangeWallpaper: () -> Unit = {},
@@ -8788,6 +8789,35 @@ internal fun SettingsScreen(
                             checked = state.isTelemetryEnabled,
                             onCheckedChange = onTelemetryEnabledChanged,
                             modifier = Modifier.testTag(ANALYTICS_SWITCH_TAG),
+                        )
+                    }
+                }
+                SettingsSectionHeader(
+                    SettingsSection.Experimental,
+                    sectionHeaderColor,
+                    recordSectionOffset(SettingsSection.Experimental),
+                )
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.EarlyKeyboardOpen),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_early_keyboard_open_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                stringResource(R.string.settings_early_keyboard_open_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = state.isEarlyKeyboardOpenEnabled,
+                            onCheckedChange = onEarlyKeyboardOpenChanged,
+                            modifier = Modifier.testTag(EARLY_KEYBOARD_OPEN_SWITCH_TAG),
                         )
                     }
                 }
@@ -10300,6 +10330,7 @@ private fun settingsSearchValue(target: SettingsSearchTarget, state: LauncherUiS
         SettingsSearchTarget.KioskBlankWhenIdle -> onOff(state.isKioskBlankWhenIdle)
         SettingsSearchTarget.KioskBlankAtNight -> onOff(state.isKioskBlankAtNight)
         SettingsSearchTarget.Analytics -> onOff(state.isTelemetryEnabled)
+        SettingsSearchTarget.EarlyKeyboardOpen -> onOff(state.isEarlyKeyboardOpenEnabled)
         SettingsSearchTarget.DefaultLauncher,
         SettingsSearchTarget.HiddenApps,
         SettingsSearchTarget.EditFolders,

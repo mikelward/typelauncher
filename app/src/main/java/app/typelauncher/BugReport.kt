@@ -356,6 +356,7 @@ internal fun bugReportSettingRows(
             add("Play sort auto-enabled" to playSort.isAutoEnabled.toString())
         }
         add("Keyboard auto-shown" to settings.isKeyboardAutoShown.toString())
+        add("Early keyboard open" to settings.isEarlyKeyboardOpenEnabled.toString())
         add("Keyboard floating" to settings.isKeyboardFloating.toString())
         add("Keyboard reservation" to "${reservation.bottomPx}px (${reservation.source.name})")
         add("Wallpaper shown" to settings.isWallpaperShown.toString())

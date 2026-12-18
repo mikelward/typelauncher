@@ -348,6 +348,7 @@ internal fun TypeLauncherApp(
                 )
             },
             onKeyboardAutoShownChanged = viewModel::setKeyboardAutoShown,
+            onEarlyKeyboardOpenChanged = viewModel::setEarlyKeyboardOpenEnabled,
             onSearchBarPositionChanged = viewModel::setSearchBarPosition,
             onWallpaperShownChanged = viewModel::setWallpaperShown,
             onChangeWallpaper = viewModel::openWallpaperPicker,
@@ -482,6 +483,7 @@ internal fun TypeLauncherApp(
     onAcceptGridOffer: () -> Unit = {},
     onDismissGridOffer: () -> Unit = {},
     onKeyboardAutoShownChanged: (Boolean) -> Unit = {},
+    onEarlyKeyboardOpenChanged: (Boolean) -> Unit = {},
     onSearchBarPositionChanged: (SearchBarPosition) -> Unit = {},
     onWallpaperShownChanged: (Boolean) -> Unit = {},
     onChangeWallpaper: () -> Unit = {},
@@ -975,6 +977,7 @@ internal fun TypeLauncherApp(
                         onDeleteAppFolder = onDeleteAppFolder,
                         onMergeAppFolder = onMergeAppFolder,
                         onKeyboardAutoShownChanged = onKeyboardAutoShownChanged,
+                        onEarlyKeyboardOpenChanged = onEarlyKeyboardOpenChanged,
                         onSearchBarPositionChanged = onSearchBarPositionChanged,
                         onWallpaperShownChanged = onWallpaperShownChanged,
                         onChangeWallpaper = onChangeWallpaper,
