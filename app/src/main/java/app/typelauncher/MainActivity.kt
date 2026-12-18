@@ -137,20 +137,6 @@ internal fun hasVisibleWidgets(state: LauncherUiState): Boolean =
             (state.destination is LauncherDestination.Home && state.isHomeWidgetsShown)
         )
 
-/**
- * True when the experimental Testing-section toggle ("Open keyboard earlier")
- * should pre-arm `WindowInsetsController.show(ime())` in `MainActivity.onResume`
- * on a warm Home return rather than waiting for `onWindowFocusChanged(true)`.
- */
-internal fun shouldPreArmKeyboardOnHomeResume(state: LauncherUiState): Boolean =
-    state.isEarlyKeyboardOpenEnabled &&
-        state.destination is LauncherDestination.Home &&
-        !state.isSettingsOpen &&
-        !state.isAddingWidget &&
-        !state.isKioskDisplayShowing &&
-        state.isKeyboardAutoShown &&
-        state.homeLandscapeTier == HomeLandscapeTier.Full
-
 class MainActivity : ComponentActivity() {
     internal lateinit var viewModel: LauncherViewModel
         private set
@@ -811,10 +797,6 @@ class MainActivity : ComponentActivity() {
         viewModel.closeSecondaryTrayOnResume()
         viewModel.setLauncherForeground(true)
         viewModel.refreshPermissionDrivenUi()
-        if (hasSeenInitialWindowFocus && shouldPreArmKeyboardOnHomeResume(viewModel.uiState.value)) {
-            window.insetsController?.show(WindowInsets.Type.ime())
-            LauncherDebugLog.event("MainActivity.onResume preArmKeyboard")
-        }
         // The lock's grant can be removed in Android's settings, and added
         // there too; the switch stays the one source of truth, turning off
         // rather than read on while nothing locks, and a grant it doesn't want

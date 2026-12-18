@@ -140,7 +140,6 @@
     <string name="settings_section_home_screen" tools:ignore="MissingTranslation">Home screen</string>
     <string name="settings_section_appearance" tools:ignore="MissingTranslation">Appearance</string>
     <string name="settings_section_privacy" tools:ignore="MissingTranslation">Privacy</string>
-    <string name="settings_section_experimental" tools:ignore="MissingTranslation">Experimental</string>
     <string name="settings_folders_title" tools:ignore="MissingTranslation">Folders</string>
     <string name="settings_state_on" tools:ignore="MissingTranslation">On</string>
     <string name="settings_state_off" tools:ignore="MissingTranslation">Off</string>
@@ -554,9 +553,6 @@
     <string name="settings_search_keywords_kiosk_blank" tools:ignore="MissingTranslation">screen off, sleep</string>
     <string name="settings_search_keywords_kiosk_blank_at_night" tools:ignore="MissingTranslation">screen off, sleep, schedule, hours</string>
     <string name="settings_search_keywords_analytics" tools:ignore="MissingTranslation">analytics, usage data, crash reports</string>
-    <string name="settings_early_keyboard_open_title" tools:ignore="MissingTranslation">Open keyboard earlier</string>
-    <string name="settings_early_keyboard_open_summary" tools:ignore="MissingTranslation">Request the keyboard as soon as Home resumes</string>
-    <string name="settings_search_keywords_early_keyboard_open" tools:ignore="MissingTranslation">keyboard, ime, resume, fast, experimental</string>
     <string name="settings_search_keywords_about" tools:ignore="MissingTranslation">version, privacy policy, licenses</string>
     <string name="settings_search_keywords_app_info" tools:ignore="MissingTranslation">storage, permissions</string>
     <string name="settings_search_keywords_report_bug" tools:ignore="MissingTranslation">feedback, problem</string>

@@ -59,7 +59,6 @@ internal enum class SettingsSection(@StringRes val titleRes: Int) {
     Search(R.string.settings_section_search),
     HomeScreen(R.string.settings_section_home_screen),
     Privacy(R.string.settings_section_privacy),
-    Experimental(R.string.settings_section_experimental),
     ;
 
     val headerTag: String get() = "$SETTINGS_SECTION_TAG:$name"
