@@ -33,6 +33,7 @@ class BugReportSettingRowsTest {
         appFolders.isAiSortEnabled = true
         playSort.isAutoEnabled = true
         store.isKeyboardAutoShown = false
+        store.isEarlyKeyboardOpenEnabled = true
         store.isKeyboardFloating = true
         store.isHomeWidgetsShown = true
         store.isKioskMode = true
@@ -55,6 +56,7 @@ class BugReportSettingRowsTest {
         assertEquals("true", rows["AI sort enabled"])
         assertEquals("true", rows["Play sort auto-enabled"])
         assertEquals("false", rows["Keyboard auto-shown"])
+        assertEquals("true", rows["Early keyboard open"])
         assertEquals("true", rows["Keyboard floating"])
         assertEquals("true", rows["Home widgets shown"])
         assertEquals("true", rows["Kiosk mode"])

@@ -922,6 +922,10 @@ internal data class LauncherUiState(
     // `MainActivity` applies `stateAlwaysHidden` so the keyboard stays down
     // until the user taps the field.
     val isKeyboardAutoShown: Boolean = true,
+    // Experimental Testing-section toggle: pre-arm WindowInsetsController.show(ime)
+    // in MainActivity.onResume on warm Home returns instead of waiting for
+    // onWindowFocusChanged(true). Defaults off.
+    val isEarlyKeyboardOpenEnabled: Boolean = false,
     // "Search bar": Top (default) or Bottom. See [SearchBarPosition].
     val searchBarPosition: SearchBarPosition = SearchBarPosition.Top,
     // The last settled keyboard took no screen space (see

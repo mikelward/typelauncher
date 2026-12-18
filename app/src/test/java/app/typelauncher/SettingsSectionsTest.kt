@@ -131,13 +131,13 @@ class SettingsSectionsTest {
     @Test
     fun theLastChipStaysSelectedThoughItsSectionCannotReachTheTop() {
         show()
-        val privacy = SettingsSection.Privacy
+        val experimental = SettingsSection.Experimental
 
-        composeRule.onNodeWithTag(privacy.chipTag).performClick()
+        composeRule.onNodeWithTag(experimental.chipTag).performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag(ANALYTICS_SWITCH_TAG).assertIsDisplayed()
-        composeRule.onNodeWithTag(privacy.chipTag).assertIsSelected()
+        composeRule.onNodeWithTag(EARLY_KEYBOARD_OPEN_SWITCH_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(experimental.chipTag).assertIsSelected()
     }
 
     /**
@@ -172,18 +172,20 @@ class SettingsSectionsTest {
         val first = SettingsSection.entries.first().chipTag
         val last = SettingsSection.entries.last().chipTag
         val row = bounds(SETTINGS_QUICK_NAV_TAG)
-        // The first chip's inset from the start edge at the top; the last
-        // chip has the same inset from the end edge at the bottom.
-        val pad = bounds(first).left - row.left
-        assertTrue("the first chip starts the row", pad in 0f..with(composeRule.density) { 24.dp.toPx() })
+        val rowPad = with(composeRule.density) { 16.dp.toPx() }
+        val minTouch = with(composeRule.density) { 48.dp.toPx() }
+        val startInset = bounds(first).left - row.left
+        assertTrue("the first chip starts the row", startInset in 0f..with(composeRule.density) { 24.dp.toPx() })
         assertTrue("the chips overflow the row", bounds(last).right > row.right)
 
         scrollPageBy(1_200f)
-        assertTrue("part way, the first chip has slid off", bounds(first).left < row.left + pad - 1f)
-        assertTrue("part way, the last chip is still off the end", bounds(last).right > row.right - pad + 1f)
+        assertTrue("part way, the first chip has slid off", bounds(first).left < row.left + startInset - 1f)
+        assertTrue("part way, the last chip is still off the end", bounds(last).right > row.right - rowPad + 1f)
 
         scrollPageBy(100_000f)
-        assertEquals(row.right - pad, bounds(last).right, 1f)
+        val lastBounds = bounds(last)
+        val lastTouchInset = ((minTouch - lastBounds.width) / 2f).coerceAtLeast(0f)
+        assertEquals(row.right - rowPad - lastTouchInset, lastBounds.right, 1f)
     }
 
     /**
