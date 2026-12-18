@@ -518,13 +518,23 @@ private const val SETTINGS_SEARCH_TOP_MARGIN_DP = 8
 internal fun Modifier.settingsSearchVerticalScroll(scrollState: ScrollState): Modifier = composed {
     val focus = LocalSettingsSearchFocus.current ?: return@composed Modifier.verticalScroll(scrollState)
     val container = remember(scrollState) { SettingsSearchScrollContainer(scrollState) }
-    DisposableEffect(focus, container) {
+    // Only the page on top owns the end space. A page composed beneath it, for
+    // the slide or under a back swipe the user may still cancel, leaves it
+    // alone, so the page on top keeps its place (Codex on PR #941).
+    val onTop = LocalPageOnTop.current
+    DisposableEffect(focus, container, onTop) {
+        if (!onTop) return@DisposableEffect onDispose { }
+        // A page arriving on top starts with no end space of its own.
         focus.container = container
+        focus.reachPx = 0
         onDispose {
-            if (focus.container === container) focus.container = null
-            // The page is going (to the results, or another page): its end
-            // space goes with it.
-            focus.reachPx = 0
+            // The page is going (to the results, another page, or beneath
+            // one): its end space goes with it, unless another page has
+            // already taken over.
+            if (focus.container === container) {
+                focus.container = null
+                focus.reachPx = 0
+            }
         }
     }
     // The page's height on screen, taken before it scrolls; the content below
@@ -539,7 +549,8 @@ internal fun Modifier.settingsSearchVerticalScroll(scrollState: ScrollState): Mo
         .verticalScroll(scrollState)
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
-            val height = settingsSearchPageHeight(placeable.height, focus.reachPx, viewport[0])
+            val reach = if (focus.container === container) focus.reachPx else 0
+            val height = settingsSearchPageHeight(placeable.height, reach, viewport[0])
             layout(placeable.width, height) { placeable.place(0, 0) }
         }
         .onPlaced { container.coordinates = it }

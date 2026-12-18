@@ -54,7 +54,13 @@ internal fun WallpaperBarContrast(wallpaperVisible: Boolean) {
     // (dark icons over a light surface), and what the bars return to when the
     // wallpaper stops showing.
     val surfaceIsLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    DisposableEffect(wallpaperVisible, surfaceIsLight) {
+    // The bars belong to the page on top. Composed beneath Settings (opening
+    // over it, or revealed by a back swipe), this leaves them alone, and its
+    // cleanup has already run by the time Settings sets them, so it can't
+    // undo Settings' contrast when it finally leaves.
+    val onTop = LocalPageOnTop.current
+    DisposableEffect(wallpaperVisible, surfaceIsLight, onTop) {
+        if (!onTop) return@DisposableEffect onDispose { }
         val window = context.findActivity()?.window
         if (window != null) {
             val bars = WindowInsetsControllerCompat(window, view)
@@ -75,8 +81,8 @@ internal fun WallpaperBarContrast(wallpaperVisible: Boolean) {
     // ordinary flow rather than something that could only happen with the
     // launcher out of the picture.
     val wallpaperColorsGeneration = rememberWallpaperColorsGeneration(wallpaperVisible)
-    LaunchedEffect(wallpaperVisible, surfaceIsLight, wallpaperColorsGeneration) {
-        if (!wallpaperVisible) return@LaunchedEffect
+    LaunchedEffect(wallpaperVisible, surfaceIsLight, wallpaperColorsGeneration, onTop) {
+        if (!wallpaperVisible || !onTop) return@LaunchedEffect
         // Falls back to the surface-based value when the new wallpaper exposes
         // no hint, rather than keeping the previous one's: on a refresh the
         // cached value belongs to a wallpaper that is no longer on screen, and

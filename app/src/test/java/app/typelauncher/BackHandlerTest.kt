@@ -1,10 +1,15 @@
 package app.typelauncher
 
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Rule
@@ -100,6 +105,51 @@ class BackHandlerTest {
         assertEquals(1, closeSettingsCount)
         assertEquals(0, dismissPickerCount)
         assertEquals(emptyList<Boolean>(), recentsOpenChanges)
+    }
+
+    @Test
+    fun backFromASettingsPageReturnsToSettings() {
+        setLauncherContent(LauncherUiState(filteredApps = emptyList(), isSettingsOpen = true))
+        composeRule.onNodeWithText("Folders").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SETTINGS_FOLDERS_SCREEN_TAG).assertExists()
+
+        pressBack()
+        composeRule.onNodeWithTag(SETTINGS_FOLDERS_SCREEN_TAG).assertDoesNotExist()
+        assertEquals(0, closeSettingsCount)
+
+        pressBack()
+        assertEquals(1, closeSettingsCount)
+    }
+
+    @Test
+    fun theKioskDisplayStartsOnlyOnceABackSwipeFromSettingsCommits() {
+        // The kiosk display hides the bars and sets the window's brightness:
+        // beneath Settings, under a swipe the user may cancel, it mustn't
+        // (Codex on PR #941).
+        setLauncherContent(
+            LauncherUiState(
+                filteredApps = emptyList(),
+                isSettingsOpen = true,
+                isKioskMode = true,
+                isHomeWidgetsShown = true,
+            ),
+        )
+        val dispatcher = composeRule.activity.onBackPressedDispatcher
+        val swipe = { progress: Float ->
+            BackEventCompat(touchX = 0f, touchY = 0f, progress = progress, swipeEdge = BackEventCompat.EDGE_LEFT)
+        }
+        composeRule.runOnUiThread {
+            dispatcher.dispatchOnBackStarted(swipe(0f))
+            dispatcher.dispatchOnBackProgressed(swipe(0.4f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(KIOSK_SCREEN_TAG).assertDoesNotExist()
+
+        composeRule.runOnUiThread { dispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(1, closeSettingsCount)
+        composeRule.onNodeWithTag(KIOSK_SCREEN_TAG).assertExists()
     }
 
     @Test
