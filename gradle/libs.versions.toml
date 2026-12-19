@@ -1,25 +1,25 @@
 [versions]
-androidlog = "5.1.99"
-agp = "9.5.1"
-kotlin = "2.4.21"
+androidlog = "5.1.111"
+agp = "9.5.3"
+kotlin = "2.5.0"
 activity = "1.13.0"
-composeBom = "2026.09.00"
+composeBom = "2026.12.00"
 coreKtx = "1.19.1"
 junit = "4.13.2"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
-lifecycle = "2.11.0"
+lifecycle = "2.11.1"
 material = "1.14.0"
 testCore = "1.7.0"
 uiautomator = "2.4.1"
-robolectric = "4.17"
-roborazzi = "1.78.0"
-firebaseBom = "35.1.0"
-googleServices = "4.5.0"
+robolectric = "4.18.1"
+roborazzi = "1.82.0"
+firebaseBom = "35.3.0"
+googleServices = "4.6.0"
 firebaseCrashlyticsGradle = "3.0.8"
 playAppUpdate = "2.1.0"
 androidsvg = "1.4"
-mlkitGenaiPrompt = "1.0.0-beta5"
+mlkitGenaiPrompt = "1.0.0"
 # AboutLibraries — the open-source attribution list behind Settings → About →
 # Licenses. The Gradle plugin walks the dependency graph and exports it as JSON;
 # the `-compose-m3` artifact is only the runtime JSON reader
@@ -29,7 +29,7 @@ mlkitGenaiPrompt = "1.0.0-beta5"
 aboutlibraries = "15.3.0"
 # CameraX — kiosk mode's "Dim when nobody's there": low-resolution front
 # camera frames, analyzed on-device for motion only. Nothing is stored or sent.
-camerax = "1.6.2"
+camerax = "1.7.0"
 
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity" }
