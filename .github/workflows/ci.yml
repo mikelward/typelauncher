@@ -412,6 +412,10 @@ jobs:
         # Ahead of the Gradle work because it takes about a second and needs
         # nothing but the checkout.
         run: python3 scripts/publish_github_release_test.py
+      - name: Test the screenshot pixel comparison
+        # scripts/screenshot_drift.py runs in `connected-tests` from main's
+        # revision, so a pull request changing it is only tested here.
+        run: python3 scripts/screenshot_drift_test.py
       - name: Test the shallow-clone deepener
         # scripts/unshallow.sh runs from the session-start hook, which no CI job
         # executes. Pins that a single-branch feature clone comes out complete
@@ -694,6 +698,16 @@ jobs:
           ref: ${{ (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref) || (github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number)) || '' }}
           persist-credentials: false
 
+      - name: Check out the pixel comparison from the workflow's own revision
+        # The workflow's revision (main under pull_request_target), not the
+        # tree checked out above, so a pull request cannot change which
+        # screenshots count as unchanged.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          path: .ci-revision
+          sparse-checkout: scripts
+          persist-credentials: false
+
       - name: Set up JDK
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
         with:
@@ -872,6 +886,12 @@ jobs:
         # artifact shows the name-only list — and moves whenever the bundled
         # dependency set does.
         run: ./gradlew :app:testDebugUnitTest --tests "app.typelauncher.LicensesScreenshotTest" -Proborazzi.test.record=true
+
+      - name: Keep screenshots whose pixels did not change
+        # A library update can re-encode a PNG without changing a pixel. Put
+        # those back to their committed bytes, so the refresh commit carries
+        # only real changes.
+        run: python3 .ci-revision/scripts/screenshot_drift.py --restore-only app/src/test/snapshots/images
 
       - name: Save Robolectric's Android runtime
         # As in `build`: only once every suite above has passed, and only from
