@@ -1059,137 +1059,42 @@ jobs:
     # than a file entry.
     secrets: inherit # zizmor: ignore[secrets-inherit]
 
-  # Embeds every snapshot this PR adds or changes, pinned to commit SHAs,
-  # into a single auto-updated PR comment (marker: <!-- screenshot-diff -->)
-  # so reviewers see the visual delta inline without downloading the
-  # artifact. Split out of sync-screenshots into its own job because a
-  # reusable-workflow job can't carry extra steps of its own (see the
-  # comment on that job above) — this job's only input from it is
-  # commit-sha, the resulting head of branch-ref after that job ran
-  # (documented on the hub workflow's own `commit-sha` output: the new
-  # commit if one was pushed, its unchanged current head if there was
-  # nothing to commit, or the last head actually observed if branch-ref
-  # vanished mid-run). Checking out that SHA directly, rather than the local
-  # commit this job made itself the way the old inline version did, means
-  # this never diffs against content that was never actually pushed — the
-  # inline version's own comment used to warn the pinned images could
-  # briefly 404 after a lost race; using the hub's own authoritative output
-  # instead removes that gap entirely.
+  # Calls mikelward/ci-screenshots to build 3-panel Before / After / Diff
+  # composite PNGs for changed snapshots (and upload added snapshots) to
+  # Cloudflare R2 under unguessable content-addressed keys, then embed them in
+  # a single auto-updated PR comment (`<!-- screenshot-diff -->`). Degrades to
+  # a pixel-diff summary table + native GitHub Files Changed links when R2 is
+  # unconfigured or unreachable.
   post-screenshot-diff:
-    name: Post screenshot diffs as a PR comment
-    runs-on: ubuntu-latest
+    name: post-screenshot-diff
     needs: [classify, sync-screenshots]
     # Two ways in. After a sync that pushed (or found nothing to push), as
     # before -- and on the generated lane, where the run this job would have
     # posted from was canceled by the very push it made: the refreshed head
     # is this run's own event head, so the diff is posted from here instead
     # (Codex on #720). `!cancelled()` because sync-screenshots is skipped on
-    # that lane, and a skipped `needs` would otherwise skip this too.
+    # that lane, and same-repo PR gating keeps fork PRs on the generated lane
+    # away from the R2 upload token and pull-requests: write.
     if: >-
       ${{ !cancelled() &&
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       (needs.sync-screenshots.result == 'success' || needs.classify.outputs.generated_only == 'true') }}
-    timeout-minutes: 5
+    uses: mikelward/ci-screenshots/.github/workflows/post-screenshot-diff.yml@main
     permissions:
       contents: read
       pull-requests: write
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          fetch-depth: 0
-          # The hub's own account of the pushed head, or -- on the generated
-          # lane, where no sync ran -- the head this run was started for,
-          # which IS the refreshed commit.
-          ref: ${{ needs.sync-screenshots.outputs.commit-sha || github.event.pull_request.head.sha }}
-          persist-credentials: false
-
-      - name: Post screenshot diffs as a PR comment
-        # Posted from CI's own token because agent-side tooling can't post
-        # working image embeds.
-        #
-        # continue-on-error: this is a convenience comment, not a gate. A
-        # transient GitHub API hiccup (a non-JSON response breaking the
-        # comment lookup has been seen here) must not turn the whole job
-        # red — the snapshots are already committed and in the
-        # roborazzi-screenshots artifact regardless. Every API call below
-        # still checks its own status and raises a ::warning::, so "no
-        # comment appeared" always has a reason in the job log rather than
-        # being swallowed by continue-on-error.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          BASE_SHA=$(git merge-base HEAD "origin/${GITHUB_BASE_REF}")
-          HEAD_SHA=$(git rev-parse HEAD)
-          mapfile -t entries < <(git diff --name-status "$BASE_SHA" HEAD -- app/src/test/snapshots/images/ | grep -E '^[AM]' || true)
-          if [ ${#entries[@]} -eq 0 ]; then
-            echo "No added or changed screenshots vs merge-base; skipping comment."
-            exit 0
-          fi
-          raw="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}"
-          body="<!-- screenshot-diff -->"$'\n'"## Screenshot diffs"$'\n\n'"Auto-posted by CI. Images pinned to \`${HEAD_SHA:0:7}\` (before images to the merge-base \`${BASE_SHA:0:7}\`)."$'\n'
-          count=0
-          for entry in "${entries[@]}"; do
-            status="${entry%%$'\t'*}"
-            path="${entry#*$'\t'}"
-            name=$(basename "$path")
-            count=$((count+1))
-            # GitHub caps comment bodies at 65536 chars; 20 embeds stays well
-            # under it. The artifact still carries everything.
-            if [ "$count" -gt 20 ]; then
-              body+=$'\n'"_…truncated: more than 20 added/changed screenshots; see the roborazzi-screenshots artifact._"
-              break
-            fi
-            if [ "$status" = "A" ]; then
-              body+=$'\n'"**Added — \`${name}\`**"$'\n\n'"<img src=\"${raw}/${HEAD_SHA}/${path}\" width=\"320\">"$'\n'
-            else
-              body+=$'\n'"**Changed — \`${name}\`**"$'\n\n'"| Before | After |"$'\n'"| --- | --- |"$'\n'"| <img src=\"${raw}/${BASE_SHA}/${path}\" width=\"320\"> | <img src=\"${raw}/${HEAD_SHA}/${path}\" width=\"320\"> |"$'\n'
-            fi
-          done
-          # The lookup can't fail open the way the PATCH/POST below can. Its
-          # result picks update-vs-create, so an error swallowed into an empty
-          # id doesn't lose the comment — it posts a *duplicate* one, and every
-          # later run duplicates again. `gh api` collapses what that needed
-          # into one check: it exits non-zero on an HTTP error *and* on a body
-          # jq can't parse, where `curl -sS | jq` turned either into an empty
-          # id indistinguishable from a genuine no-match and so needed the
-          # status and the parse checked by hand. Either way the answer is
-          # skip, not guess.
-          #
-          # --paginate for the same reason: reading only the first page meant
-          # that past 100 issue comments the marker fell off it and the step
-          # posted a duplicate — the same symptom as a swallowed error, from a
-          # different cause. With --paginate the jq filter runs once per page,
-          # so it emits matching ids as lines and this takes the first rather
-          # than indexing into a single page's array.
-          if ! ids=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" \
-            --jq '.[] | select((.body // "") | startswith("<!-- screenshot-diff -->")) | .id'); then
-            echo "::warning::Could not list PR comments; skipping the screenshot-diff comment rather than risking a duplicate. The snapshots are in the roborazzi-screenshots artifact."
-            exit 0
-          fi
-          existing="${ids%%$'\n'*}"
-          # A failed PATCH/POST can fail open — nothing is duplicated, the
-          # comment just doesn't appear — but it must still say why. `gh api`
-          # exits non-zero and prints the response on a 4xx/5xx (a missing
-          # `pull-requests: write`, a deleted comment id, an over-long body),
-          # so the warning is all this has left to add.
-          if [ -n "$existing" ]; then
-            if gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing}" \
-              -f body="$body" > /dev/null; then
-              echo "Updated screenshot-diff comment ${existing}."
-            else
-              echo "::warning::Could not update screenshot-diff comment ${existing}; the snapshots are in the roborazzi-screenshots artifact."
-            fi
-          else
-            if gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
-              -f body="$body" > /dev/null; then
-              echo "Posted new screenshot-diff comment."
-            else
-              echo "::warning::Could not post the screenshot-diff comment; the snapshots are in the roborazzi-screenshots artifact."
-            fi
-          fi
+    with:
+      snapshot-dir: app/src/test/snapshots/images/
+      head-sha: ${{ needs.sync-screenshots.outputs.commit-sha || github.event.pull_request.head.sha }}
+      base-ref: ${{ github.event.pull_request.base.ref }}
+      pr-number: ${{ github.event.pull_request.number }}
+      r2-account-id: ${{ vars.SCREENSHOT_DIFF_R2_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      r2-bucket: ${{ vars.SCREENSHOT_DIFF_R2_BUCKET }}
+      r2-public-url: ${{ vars.SCREENSHOT_DIFF_R2_PUBLIC_URL }}
+    secrets:
+      r2-token: ${{ secrets.SCREENSHOT_DIFF_R2_TOKEN }}
+      r2-account-id: ${{ secrets.SCREENSHOT_DIFF_R2_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
 
   # The one check the main ruleset requires. Renders the verdict —
   # green only when every heavy job succeeded, or when they were skipped and

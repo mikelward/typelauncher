@@ -32,6 +32,7 @@ rules:
         # screenshot job calls to push a refreshed-snapshot commit back to
         # the PR branch.
         "mikelward/ci-commit-artifact/.github/workflows/commit-artifact.yml": ref-pin
+        "mikelward/ci-screenshots/.github/workflows/post-screenshot-diff.yml": ref-pin
         # No `actions/*` (or `gradle/actions/*`) carve-out here, unlike some
         # sibling repos' policies: ci.yml already hash-pins every
         # official action (with a trailing `# vX.Y.Z` comment), so the
