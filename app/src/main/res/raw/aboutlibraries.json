@@ -393,28 +393,6 @@
             ]
         },
         {
-            "uniqueId": "androidx.cardview:cardview",
-            "artifactVersion": "1.0.0",
-            "name": "Support CardView v7",
-            "description": "Android Support CardView v7",
-            "website": "http://developer.android.com/tools/extras/support-library.html",
-            "developers": [
-                {
-                    "name": "The Android Open Source Project"
-                }
-            ],
-            "scm": {
-                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
-                "url": "http://source.android.com"
-            },
-            "licenses": [
-                "Apache-2.0"
-            ],
-            "funding": [
-                
-            ]
-        },
-        {
             "uniqueId": "androidx.collection:collection",
             "artifactVersion": "1.6.0",
             "name": "collections",
@@ -959,78 +937,6 @@
             ]
         },
         {
-            "uniqueId": "androidx.constraintlayout:constraintlayout",
-            "artifactVersion": "2.2.1",
-            "name": "ConstraintLayout",
-            "description": "This library offers a flexible and adaptable way to position and animate widgets",
-            "website": "https://developer.android.com/jetpack/androidx/releases/constraintlayout#2.2.1",
-            "developers": [
-                {
-                    "name": "The Android Open Source Project"
-                }
-            ],
-            "organization": {
-                "name": "The Android Open Source Project"
-            },
-            "scm": {
-                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
-                "url": "https://cs.android.com/androidx/platform/frameworks/support"
-            },
-            "licenses": [
-                "Apache-2.0"
-            ],
-            "funding": [
-                
-            ]
-        },
-        {
-            "uniqueId": "androidx.constraintlayout:constraintlayout-core",
-            "artifactVersion": "1.1.1",
-            "name": "ConstraintLayout Core",
-            "description": "This library contains engines and algorithms for constraint based layout and complex animations (it is used by the ConstraintLayout library)",
-            "website": "https://developer.android.com/jetpack/androidx/releases/constraintlayout#1.1.1",
-            "developers": [
-                {
-                    "name": "The Android Open Source Project"
-                }
-            ],
-            "organization": {
-                "name": "The Android Open Source Project"
-            },
-            "scm": {
-                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
-                "url": "https://cs.android.com/androidx/platform/frameworks/support"
-            },
-            "licenses": [
-                "Apache-2.0"
-            ],
-            "funding": [
-                
-            ]
-        },
-        {
-            "uniqueId": "androidx.coordinatorlayout:coordinatorlayout",
-            "artifactVersion": "1.1.0",
-            "name": "Support Coordinator Layout",
-            "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
-            "website": "https://developer.android.com/jetpack/androidx",
-            "developers": [
-                {
-                    "name": "The Android Open Source Project"
-                }
-            ],
-            "scm": {
-                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
-                "url": "http://source.android.com"
-            },
-            "licenses": [
-                "Apache-2.0"
-            ],
-            "funding": [
-                
-            ]
-        },
-        {
             "uniqueId": "androidx.core:core",
             "artifactVersion": "1.19.1",
             "name": "Core",
@@ -1154,21 +1060,18 @@
         },
         {
             "uniqueId": "androidx.customview:customview",
-            "artifactVersion": "1.2.0",
-            "name": "Custom View",
+            "artifactVersion": "1.0.0",
+            "name": "Support Custom View",
             "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/customview#1.2.0",
+            "website": "http://developer.android.com/tools/extras/support-library.html",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
                 }
             ],
-            "organization": {
-                "name": "The Android Open Source Project"
-            },
             "scm": {
                 "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
-                "url": "https://cs.android.com/androidx/platform/frameworks/support"
+                "url": "http://source.android.com"
             },
             "licenses": [
                 "Apache-2.0"
@@ -1398,10 +1301,10 @@
         },
         {
             "uniqueId": "androidx.drawerlayout:drawerlayout",
-            "artifactVersion": "1.1.1",
+            "artifactVersion": "1.0.0",
             "name": "Support Drawer Layout",
             "description": "The Support Library is a static library that you can add to your Android application in order to use APIs that are either not available for older platform versions or utility APIs that aren't a part of the framework APIs. Compatible on devices running API 14 or later.",
-            "website": "https://developer.android.com/jetpack/androidx",
+            "website": "http://developer.android.com/tools/extras/support-library.html",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -1410,31 +1313,6 @@
             "scm": {
                 "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
                 "url": "http://source.android.com"
-            },
-            "licenses": [
-                "Apache-2.0"
-            ],
-            "funding": [
-                
-            ]
-        },
-        {
-            "uniqueId": "androidx.dynamicanimation:dynamicanimation",
-            "artifactVersion": "1.1.0",
-            "name": "DynamicAnimation",
-            "description": "Physics-based animation in support library, where the animations are driven by physics force. You can use this Animation library to create smooth and realistic animations.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/dynamicanimation#1.1.0",
-            "developers": [
-                {
-                    "name": "The Android Open Source Project"
-                }
-            ],
-            "organization": {
-                "name": "The Android Open Source Project"
-            },
-            "scm": {
-                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
-                "url": "https://cs.android.com/androidx/platform/frameworks/support"
             },
             "licenses": [
                 "Apache-2.0"
@@ -2151,28 +2029,6 @@
             ]
         },
         {
-            "uniqueId": "androidx.recyclerview:recyclerview",
-            "artifactVersion": "1.2.1",
-            "name": "Support RecyclerView",
-            "description": "Android Support RecyclerView",
-            "website": "https://developer.android.com/jetpack/androidx/releases/recyclerview#1.2.1",
-            "developers": [
-                {
-                    "name": "The Android Open Source Project"
-                }
-            ],
-            "scm": {
-                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
-                "url": "https://cs.android.com/androidx/platform/frameworks/support"
-            },
-            "licenses": [
-                "Apache-2.0"
-            ],
-            "funding": [
-                
-            ]
-        },
-        {
             "uniqueId": "androidx.resourceinspection:resourceinspection-annotation",
             "artifactVersion": "1.0.1",
             "name": "Android Resource Inspection - Annotations",
@@ -2342,31 +2198,6 @@
             ]
         },
         {
-            "uniqueId": "androidx.transition:transition",
-            "artifactVersion": "1.5.0",
-            "name": "Transition",
-            "description": "Android Transition Support Library",
-            "website": "https://developer.android.com/jetpack/androidx/releases/transition#1.5.0",
-            "developers": [
-                {
-                    "name": "The Android Open Source Project"
-                }
-            ],
-            "organization": {
-                "name": "The Android Open Source Project"
-            },
-            "scm": {
-                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
-                "url": "https://cs.android.com/androidx/platform/frameworks/support"
-            },
-            "licenses": [
-                "Apache-2.0"
-            ],
-            "funding": [
-                
-            ]
-        },
-        {
             "uniqueId": "androidx.vectordrawable:vectordrawable",
             "artifactVersion": "1.1.0",
             "name": "Support VectorDrawable",
@@ -2416,28 +2247,6 @@
             "name": "VersionedParcelable",
             "description": "Provides a stable but relatively compact binary serialization format that can be passed across processes or persisted safely.",
             "website": "http://developer.android.com/tools/extras/support-library.html",
-            "developers": [
-                {
-                    "name": "The Android Open Source Project"
-                }
-            ],
-            "scm": {
-                "connection": "scm:git:https://android.googlesource.com/platform/frameworks/support",
-                "url": "http://source.android.com"
-            },
-            "licenses": [
-                "Apache-2.0"
-            ],
-            "funding": [
-                
-            ]
-        },
-        {
-            "uniqueId": "androidx.viewpager2:viewpager2",
-            "artifactVersion": "1.0.0",
-            "name": "AndroidX Widget ViewPager2",
-            "description": "AndroidX Widget ViewPager2",
-            "website": "https://developer.android.com/jetpack/androidx",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -2766,28 +2575,6 @@
             ],
             "licenses": [
                 "ASDKL"
-            ],
-            "funding": [
-                
-            ]
-        },
-        {
-            "uniqueId": "com.google.android.material:material",
-            "artifactVersion": "1.14.0",
-            "name": "Material Components for Android",
-            "description": "Material Components for Android is a static library that you can add to your Android application in order to use APIs that provide implementations of the Material Design specification. Compatible on devices running API 23 or later.",
-            "website": "https://github.com/material-components/material-components-android",
-            "developers": [
-                {
-                    "name": "The Android Open Source Project"
-                }
-            ],
-            "scm": {
-                "connection": "scm:git:https://github.com/material-components/material-components-android.git",
-                "url": "https://github.com/material-components/material-components-android"
-            },
-            "licenses": [
-                "Apache-2.0"
             ],
             "funding": [
                 
