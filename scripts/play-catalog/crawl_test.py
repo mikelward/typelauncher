@@ -428,6 +428,56 @@ class CrawlTest(unittest.TestCase):
         other = tempfile.mkdtemp()
         self.assertFalse(crawl.Crawl(other, min_installs=100_000).run(["com.popular.weather"], 2, spacing=0))
 
+    def test_aRunAfterACompleteRound_findsNewApps(self):
+        # Every run from 2026-11-25 ended in seconds, with nothing to read.
+        category = "/store/apps/category/WEATHER?hl=en"
+        listing = '<a href="/store/apps/details?id=%s">x</a>'
+        PAGES[category] = listing % "com.popular.weather" + listing % "com.tiny.app"
+        self.addCleanup(PAGES.pop, category)
+        self.addCleanup(PAGES.update, {
+            "/store/apps/details?id=com.tiny.app&hl=en": PAGES["/store/apps/details?id=com.tiny.app&hl=en"]})
+        c = self.run_crawl()
+        self.assertNotIn("com.tiny.app", c.apps)
+
+        del self.fetched[:]
+        PAGES[category] += listing % "com.brand.new"
+        PAGES["/store/apps/details?id=com.brand.new&hl=en"] = app_page("WEATHER", 300_000)
+        self.addCleanup(PAGES.pop, "/store/apps/details?id=com.brand.new&hl=en")
+        PAGES["/store/apps/details?id=com.tiny.app&hl=en"] = app_page("TOOLS", 150_000)
+        c = self.run_crawl()
+        self.assertIn("com.brand.new", c.apps)
+        # Turned down in the last round, and popular since.
+        self.assertIn("com.tiny.app", c.apps)
+        # Already kept, so not read again.
+        self.assertNotIn("/store/apps/details?id=com.popular.weather&hl=en", self.fetched)
+
+    def test_anUnfinishedRound_doesntStartAgain(self):
+        c = self.run_crawl()
+        c.queue = [(-1, "com.other.waiting", "")]
+        c.save()
+        del self.fetched[:]
+        self.run_crawl()
+        self.assertFalse([p for p in self.fetched if "/category/" in p])
+
+    def run_main(self, *extra):
+        argv = sys.argv
+        sys.argv = ["crawl.py", "--state", self.state, "--spacing", "0", *extra]
+        try:
+            return crawl.main()
+        finally:
+            sys.argv = argv
+
+    def test_aCompleteRound_isASuccess(self):
+        category = "/store/apps/category/WEATHER?hl=en"
+        PAGES[category] = '<a href="/store/apps/details?id=com.popular.weather">x</a>'
+        self.addCleanup(PAGES.pop, category)
+        self.assertEqual(0, self.run_main())
+        self.assertEqual(0, self.run_main())
+
+    def test_pagesWithNoAppLinks_failTheRun(self):
+        crawl.fetch = lambda path: "<html>Are you a robot?</html>"
+        self.assertEqual(2, self.run_main())
+
     def test_readsTheCatalogItWrites(self):
         c = self.run_crawl()
         out = os.path.join(self.state, "catalog.tsv")
