@@ -256,4 +256,46 @@ class WidgetAddFlowTest {
         flow.onConfigureResult(success = false, resultWidgetId = null)
         assertEquals(listOf(43), deleted)
     }
+
+    @Test
+    fun configureCancelNamingAnotherWidgetDeletesOnlyTheOneBeingAdded() {
+        // The configure activity belongs to the widget's app, and its result
+        // can name any ID this host owns. Widget 7 is already on a page; a
+        // cancel naming it must not delete it, and 42 must not leak.
+        val flow = flow(hasConfigureActivity = true)
+        flow.onBindStarted(42)
+        flow.onBindAllowed(42)
+
+        flow.onConfigureResult(success = false, resultWidgetId = 7)
+
+        assertEquals(listOf(42), deleted)
+        assertEquals(emptyList<Int>(), added)
+        assertEquals(AppWidgetManager.INVALID_APPWIDGET_ID, flow.pendingWidgetId)
+    }
+
+    @Test
+    fun configureSuccessNamingAnotherWidgetAddsTheOneBeingAdded() {
+        val flow = flow(hasConfigureActivity = true)
+        flow.onBindStarted(42)
+        flow.onBindAllowed(42)
+
+        flow.onConfigureResult(success = true, resultWidgetId = 7)
+
+        assertEquals(listOf(42), added)
+        assertEquals(emptyList<Int>(), deleted)
+    }
+
+    @Test
+    fun configureResultWithNothingInFlightTouchesNoWidget() {
+        // Nothing in flight (the add already ended, or its state was lost):
+        // an ID from the widget's app is no reason to delete or add anything.
+        // An allocation that really was lost is the orphan sweep's to free.
+        val flow = flow(hasConfigureActivity = true)
+
+        flow.onConfigureResult(success = false, resultWidgetId = 7)
+        flow.onConfigureResult(success = true, resultWidgetId = 8)
+
+        assertEquals(emptyList<Int>(), deleted)
+        assertEquals(emptyList<Int>(), added)
+    }
 }
