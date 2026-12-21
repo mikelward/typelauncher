@@ -221,11 +221,67 @@ class WidgetStoreTest {
         store.add(5)
         store.add(7)
 
-        // old 5 becomes new 7; old 7 is unmapped and collides with that new id,
-        // so the stale duplicate is dropped and the remapped widget owns 7.
+        // old 5 becomes new 7; old 7 is unmapped, has no provider record, and
+        // collides with that new id, so the stale duplicate is dropped and the
+        // remapped widget owns 7.
         store.applyRestoredIdMapping(mapOf(5 to 7))
 
         assertEquals(listOf(listOf(7)), store.widgetPages)
+    }
+
+    @Test
+    fun applyRestoredIdMappingPreservesCollidingUnmappedWidgetWithProviderRecord() {
+        val store = WidgetStore(context)
+        store.add(1)
+        store.add(2)
+        store.addToHome(3)
+        val calendar = WidgetProviderRecord(ComponentName("p", "p.Calendar"), 10L, "Calendar", WidgetProfileKind.WORK)
+        val weather = WidgetProviderRecord(ComponentName("p", "p.Weather"), 0L, "Weather", WidgetProfileKind.PERSONAL)
+        val clock = WidgetProviderRecord(ComponentName("p", "p.Clock"), 0L, "Clock", WidgetProfileKind.PERSONAL)
+        store.setProvider(1, calendar)
+        store.setCustomHeight(1, 240)
+        store.setCustomSpan(1, 2)
+        store.setProvider(2, weather)
+        store.setCustomHeight(2, 180)
+        store.setProvider(3, clock)
+
+        // Platform restores 2 -> 1 and 3 -> 2, colliding with unmapped widget 1.
+        // Because 1 has a provider record it must survive in its slot under a
+        // non-colliding negative placeholder ID rather than be dropped.
+        store.applyRestoredIdMapping(mapOf(2 to 1, 3 to 2))
+
+        val reloaded = WidgetStore(context)
+        assertEquals(listOf(listOf(-1, 1)), reloaded.widgetPages)
+        assertEquals(listOf(2), reloaded.homeWidgetIds)
+        assertEquals(calendar, reloaded.providerRecord(-1))
+        assertEquals(weather, reloaded.providerRecord(1))
+        assertEquals(clock, reloaded.providerRecord(2))
+        assertEquals(mapOf(-1 to 240, 1 to 180), reloaded.customHeights)
+        assertEquals(mapOf(-1 to 2), reloaded.customSpans)
+
+        // Tapping restore later swaps the synthetic placeholder ID in place.
+        reloaded.replaceId(-1, 50)
+        assertEquals(listOf(listOf(50, 1)), reloaded.widgetPages)
+        assertEquals(calendar, reloaded.providerRecord(50))
+        assertEquals(mapOf(50 to 240, 1 to 180), reloaded.customHeights)
+        assertEquals(mapOf(50 to 2), reloaded.customSpans)
+    }
+
+    @Test
+    fun reloadRefreshesPagesAndHomeIdsFromSharedPreferences() {
+        val liveStore = WidgetStore(context)
+        liveStore.add(10)
+        liveStore.addToHome(11)
+
+        // Simulates WidgetRestoredReceiver updating SharedPreferences through
+        // its own WidgetStore instance while the ViewModel holds liveStore.
+        WidgetStore(context).applyRestoredIdMapping(mapOf(10 to 40, 11 to 41))
+        assertEquals(listOf(listOf(10)), liveStore.widgetPages)
+
+        liveStore.reload()
+
+        assertEquals(listOf(listOf(40)), liveStore.widgetPages)
+        assertEquals(listOf(41), liveStore.homeWidgetIds)
     }
 
     @Test

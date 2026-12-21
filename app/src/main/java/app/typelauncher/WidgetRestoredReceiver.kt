@@ -56,5 +56,6 @@ internal class WidgetRestoredReceiver : BroadcastReceiver() {
         // tearing the receiver's process down (QueuedWork on receiver finish),
         // so the remap is durable even if the process dies right after restore.
         WidgetStore(context.applicationContext).applyRestoredIdMapping(mapping)
+        WidgetRestoreEvents.notifyRestored()
     }
 }

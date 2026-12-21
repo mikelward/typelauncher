@@ -45,6 +45,50 @@ internal fun orphanedAllocatedWidgetIds(
     }
 }
 
+/** Result of comparing host-allocated IDs against the launcher's tracked set. */
+internal data class HostWidgetReconciliation(
+    val orphansToDelete: List<Int>,
+    val strandedIds: Set<Int>,
+)
+
+/**
+ * Reconciles host-allocated widget IDs against [knownWidgetIds].
+ *
+ * Tracked IDs absent from [allocatedIds] are published as [strandedIds] so
+ * widgets with a remembered provider render as restore placeholders.
+ * Allocated IDs absent from [knownWidgetIds] are deleted as crash/cancel
+ * orphans **only when [strandedIds] is empty**: if the launcher starts after a
+ * backup restore before `ACTION_APPWIDGET_HOST_RESTORED` is delivered, the
+ * platform may have already allocated the new widget IDs while [WidgetStore]
+ * still holds the old ones — deleting orphans in that state would destroy the
+ * newly restored bindings before the broadcast remaps them.
+ */
+internal fun reconcileHostWidgets(
+    allocatedIds: IntArray,
+    knownWidgetIds: Collection<Int>,
+    pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+    bindingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+): HostWidgetReconciliation {
+    val allocatedSet = allocatedIds.toHashSet()
+    val stranded = knownWidgetIds.filterTo(mutableSetOf()) { id ->
+        id != AppWidgetManager.INVALID_APPWIDGET_ID &&
+            id != pendingWidgetId &&
+            id != bindingWidgetId &&
+            id !in allocatedSet
+    }
+    val orphans = if (stranded.isEmpty()) {
+        orphanedAllocatedWidgetIds(
+            allocatedIds = allocatedIds,
+            knownWidgetIds = knownWidgetIds,
+            pendingWidgetId = pendingWidgetId,
+            bindingWidgetId = bindingWidgetId,
+        )
+    } else {
+        emptyList()
+    }
+    return HostWidgetReconciliation(orphansToDelete = orphans, strandedIds = stranded)
+}
+
 /**
  * Tracked widgets whose live binding sits in a different profile from the one
  * their [WidgetProviderRecord] remembers — a work-profile widget the platform's
@@ -88,23 +132,21 @@ internal fun misboundRestoredWidgetIds(
 internal data class RestoreOfferChanges(val offer: List<Int>, val reclaim: List<Int>)
 
 /**
- * The non-destructive half of the work-profile check: a *work* record whose
- * binding won't resolve while [workProviderHasReturned] — its provider is
- * installed in a work profile that is available now — is *offered* restore
- * (published as stranded, so its card becomes "Tap to restore"), but its
- * binding is left exactly as it is. A valid work binding resolves once its
- * profile is available, so one that still doesn't is most likely the
- * platform's personal-side binding to a provider the personal user doesn't
- * have (a work-only app), which no later install will ever make right — yet
- * "most likely" is not certain across the separate services these reads come
- * from, so nothing is released on it: the user's tap is what retires the old
- * binding (see `MainActivity`'s restore path), and until then the widget is
- * offered, not touched. The offer is also reversible: a stranded work widget
- * whose binding resolves after all, in any non-personal profile (its profile
- * came back — read as a private space after an OS upgrade, see
- * [WidgetProfileKind.conflictsWith]), is [RestoreOfferChanges.reclaim]ed
- * — un-stranded — so its card returns to the live widget. A host-freed
- * stranded ID never resolves, so it is never reclaimed by mistake.
+ * The non-destructive half of the restore check: a personal or work record
+ * whose binding won't resolve while its provider is installed in an available
+ * matching profile ([personalProviderHasReturned] / [workProviderHasReturned])
+ * is *offered* restore (published as stranded, so its card becomes "Tap to
+ * restore"), while its binding is left untouched.
+ *
+ * A valid binding resolves once its profile is available and its provider is
+ * installed, so one that still doesn't is either an unbound/stub host ID left
+ * behind by restore or the platform's personal-side binding to a work-only
+ * app — neither of which self-heals on its own. Nothing is released here: the
+ * user's tap is what retires the old binding (see `MainActivity`'s restore
+ * path), and the offer is reversible — a stranded widget whose binding later
+ * resolves in a compatible profile is [RestoreOfferChanges.reclaim]ed so its
+ * card returns to the live widget. A host-freed stranded ID never resolves, so
+ * it is never reclaimed by mistake.
  */
 internal fun restoreOfferChanges(
     knownWidgetIds: Collection<Int>,
@@ -112,18 +154,25 @@ internal fun restoreOfferChanges(
     recordProfileKind: (Int) -> WidgetProfileKind?,
     boundProfileKind: (Int) -> WidgetProfileKind?,
     workProviderHasReturned: (Int) -> Boolean,
+    personalProviderHasReturned: (Int) -> Boolean = { false },
 ): RestoreOfferChanges {
     val offer = mutableListOf<Int>()
     val reclaim = mutableListOf<Int>()
     for (id in knownWidgetIds) {
         val remembered = recordProfileKind(id)
-        // A record from before API 35 says only "not personal", which is
-        // enough to be offered: the tap decides whether a home is certain.
-        if (remembered != WidgetProfileKind.WORK && remembered != WidgetProfileKind.NON_PERSONAL) continue
         val bound = boundProfileKind(id)
-        when {
-            bound == null && id !in strandedWidgetIds && workProviderHasReturned(id) -> offer += id
-            bound != null && bound != WidgetProfileKind.PERSONAL && id in strandedWidgetIds -> reclaim += id
+        when (remembered) {
+            WidgetProfileKind.PERSONAL -> when {
+                bound == null && id !in strandedWidgetIds && personalProviderHasReturned(id) -> offer += id
+                bound == WidgetProfileKind.PERSONAL && id in strandedWidgetIds -> reclaim += id
+            }
+            // A record from before API 35 says only "not personal", which is
+            // enough to be offered: the tap decides whether a home is certain.
+            WidgetProfileKind.WORK, WidgetProfileKind.NON_PERSONAL -> when {
+                bound == null && id !in strandedWidgetIds && workProviderHasReturned(id) -> offer += id
+                bound != null && bound != WidgetProfileKind.PERSONAL && id in strandedWidgetIds -> reclaim += id
+            }
+            WidgetProfileKind.OTHER, null -> Unit
         }
     }
     return RestoreOfferChanges(offer, reclaim)
@@ -150,6 +199,7 @@ internal fun sweepDecisions(
     recordProfileKind: (Int) -> WidgetProfileKind?,
     boundProfileKind: (Int) -> WidgetProfileKind?,
     workProviderHasReturned: (Int) -> Boolean,
+    personalProviderHasReturned: (Int) -> Boolean = { false },
 ): SweepDecisions {
     val bound: Map<Int, WidgetProfileKind?> = candidates.associateWith(boundProfileKind)
     val release = misboundRestoredWidgetIds(
@@ -163,6 +213,7 @@ internal fun sweepDecisions(
         recordProfileKind = recordProfileKind,
         boundProfileKind = bound::get,
         workProviderHasReturned = workProviderHasReturned,
+        personalProviderHasReturned = personalProviderHasReturned,
     )
     return SweepDecisions(release, offers.offer, offers.reclaim)
 }

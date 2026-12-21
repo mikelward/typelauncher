@@ -200,4 +200,49 @@ class WidgetReconciliationTest {
         //    record bound work → released, and not also offered.
         assertEquals(SweepDecisions(release = listOf(4), offer = listOf(1, 3), reclaim = listOf(2)), decisions)
     }
+
+    @Test
+    fun reconcileHostWidgetsDefersOrphanDeletionWhileStrandedWidgetsExist() {
+        // Launcher started after restore before ACTION_APPWIDGET_HOST_RESTORED
+        // arrived: the host already allocated new IDs 1 and 2 while the store
+        // still lists old IDs 10 and 11. Deleting 1 and 2 as orphans would
+        // destroy the newly restored bindings before the broadcast remaps them.
+        val preBroadcast = reconcileHostWidgets(
+            allocatedIds = intArrayOf(1, 2),
+            knownWidgetIds = listOf(10, 11),
+        )
+        assertEquals(emptyList<Int>(), preBroadcast.orphansToDelete)
+        assertEquals(setOf(10, 11), preBroadcast.strandedIds)
+
+        // Once the broadcast remaps 10 -> 1 and 11 -> 2, no widget is stranded
+        // and genuine crash-leaked orphans (99) are deleted normally.
+        val postBroadcast = reconcileHostWidgets(
+            allocatedIds = intArrayOf(1, 2, 99),
+            knownWidgetIds = listOf(1, 2),
+        )
+        assertEquals(listOf(99), postBroadcast.orphansToDelete)
+        assertEquals(emptySet<Int>(), postBroadcast.strandedIds)
+    }
+
+    @Test
+    fun restoreOfferOffersUnresolvedPersonalRecordWhenInstalledAndReclaimsWhenResolved() {
+        // 1: personal record, unresolved, installed -> offer.
+        // 2: personal record, unresolved, not installed -> nothing.
+        // 3: personal record, already stranded, now resolves personal -> reclaim.
+        // 4: personal record, already stranded, resolves work (misbound) -> do not reclaim.
+        val records = mapOf(1 to PERSONAL, 2 to PERSONAL, 3 to PERSONAL, 4 to PERSONAL)
+        val bound = mapOf(3 to PERSONAL, 4 to WORK)
+        val installed = setOf(1, 3, 4)
+
+        val changes = restoreOfferChanges(
+            knownWidgetIds = listOf(1, 2, 3, 4),
+            strandedWidgetIds = setOf(3, 4),
+            recordProfileKind = records::get,
+            boundProfileKind = bound::get,
+            workProviderHasReturned = { false },
+            personalProviderHasReturned = installed::contains,
+        )
+
+        assertEquals(RestoreOfferChanges(offer = listOf(1), reclaim = listOf(3)), changes)
+    }
 }
