@@ -20,70 +20,11 @@
   - **Distribute the row's actual pixel width across N cells the way `Adaptive` does.** A custom `Layout` (or a `Row` with `weight(1f)` per cell, modulo wrapping) would give each cell `(rowPx - spacingPx*(N-1)) / N` and centre the AppIcon inside it. That removes the rounding accumulation entirely at any density — at the cost of dropping the FlowRow primitive and re-implementing the wrap and drag-reorder slot-centre tracking against the new layout.
   - If neither path reclaims the dp, leave the slack in place — the visual delta (43 → 42 dp on six slots) is invisible and the trade is correctness for 1 dp.
 
-- [ ] **A tap can fire on Home from the tail of the system's home gesture.** In a
-      user bug report, three of four returns to Home ended with an app launching
-      straight back 21 ms, 33 ms and 611 ms after
-      `MainActivity.onWindowFocusChanged hasFocus=true`. The first two are far too
-      fast to be a deliberate tap, and no `launchActiveApp` line precedes any of
-      them — so they arrived through an app row or dock icon's `onClick`, not
-      through Enter (which, on an empty query, opens settings anyway). The read:
-      the finger lift that ends the swipe-up-to-home gesture reaches the launcher
-      once its window is touchable, and whatever icon sits under it launches.
-      When that icon is the app the user just left, the swipe reads as having
-      done nothing.
-
-      There is no guard today. `MainActivity` does not override
-      `dispatchTouchEvent`, does not read the `gesture_nav_contract_v1` extra the
-      system puts on the home intent, and the rows are plain `clickable`s that
-      fire on the first `ACTION_UP` they see. Fix shape: record the uptime when
-      the window gains focus (`hasSeenInitialWindowFocus` is already there to
-      hang it off) and drop any gesture whose `ACTION_DOWN` predates it. Reject
-      on the down rather than the up, so no gesture is left half-consumed, and
-      keep the predicate a pure function so it is unit-testable without a device.
-
-      Not reproduced on a device yet, and that gap matters: whether the stray
-      input is a stale `ACTION_UP` or a fresh down/up pair delivered after the
-      transition hands the window over decides whether the guard also needs a
-      short grace window for a down landing in the same frame as focus.
-
-      Has not recurred since the foreground icon warm-up was removed, including
-      under deliberate stress-testing of swipes and transitions. The fastest
-      focus-to-launch gap in that run was 391 ms, against 20 ms on the build
-      before it. A starved transition would explain both this and a home swipe
-      that appears to do nothing, so the warm-up is the suspected cause of both.
-      Kept open: one run is not proof.
-
-      **Tried once and reverted** (PR #729, merged 27aed278, reverted 2026-09-06).
-      A `dispatchTouchEvent` guard shipped and the maintainer hit a regression the
-      same day: a dock icon tapped quickly after entering Home — while the
-      keyboard was still animating — did nothing. Cause: the guard had two
-      rules, and the second had no time bound. Touch is not gated on window
-      focus, so a press can be dispatched before `onWindowFocusChanged` runs;
-      to cover that, an armed guard swallowed any gesture arriving *before*
-      focus, limited to one gesture but not limited in time. Window focus does
-      not arrive until the home transition completes, which is the same span as
-      the keyboard animation — so a deliberate early tap fell inside it and was
-      dropped silently. The 50 ms timing window was not the problem and is
-      imperceptible; the unbounded pre-focus rule was.
-
-      What a second attempt should keep: arm on the launcher entry intent
-      (`Intent.isLauncherEntryIntent()`), not on the lifecycle — four review
-      rounds each found a hole in a lifecycle proxy, and the entry intent is
-      what they were all standing in for. Judge on `ACTION_DOWN`, never the
-      release, and swallow the whole gesture once its press is rejected.
-      What it must not repeat: any rule that swallows a press with no time
-      bound. Bounding the pre-focus case to the same grace window measured from
-      the entry (`downTime < entry + grace`, focus or no focus) keeps the stale
-      press — whose `downTime` predates the entry — and stops eating taps that
-      arrive later. That is the narrowest version of the fix and is what to
-      build if the bug is ever seen again.
-
-      **Confirm the bug exists before rebuilding anything.** It has still never
-      been reproduced on a device, it has not recurred since the foreground icon
-      warm-up was removed, and the reverted guard cost a real tap to defend
-      against it. The evidence to collect first is a debug log showing a launch
-      shortly after `onWindowFocusChanged hasFocus=true` with no `launchActiveApp`
-      line before it.
+- [x] **Launch straight after returning Home: not a bug** (maintainer, 2026-12-21). One bug
+      report showed apps opening 21 ms to 611 ms after Home gained focus, read at the time as
+      the home gesture's tail tapping an icon. The maintainer doesn't see it and puts it down to
+      tapping quickly. A guard was tried once and reverted (PR #729) because it dropped real
+      quick taps, so don't add one again without a reproduction on a device.
 
 - Revisit two carousel-gesture hardening items if either becomes user-visible. Both currently sit at "theoretical bug, no real trigger today, defensive fix introduces complexity worse than the symptom." Revisit if telemetry / bug reports show the trigger actually firing, or if a future code path (async widget reload, programmatic agenda toggle, dispatch path that returns early) makes either reachable.
 
