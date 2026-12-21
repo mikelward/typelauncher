@@ -920,6 +920,7 @@ jobs:
         with:
           name: roborazzi-screenshots
           path: app/src/test/snapshots/images/
+          retention-days: 1
 
       - name: Upload screenshot test reports
         # JUnit XMLs and HTML reports for the screenshot suite — uploaded

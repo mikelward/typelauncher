@@ -83,3 +83,4 @@ jobs:
         with:
           name: play-catalog
           path: play_catalog.tsv
+          retention-days: 1
