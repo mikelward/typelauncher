@@ -228,6 +228,18 @@ internal class WidgetStore(context: Context) {
         sharedPreferences.getString(providerKey(appWidgetId), null)?.let(WidgetProviderRecord::parse)
 
     /**
+     * Refreshes the in-memory page and Home ID lists from [sharedPreferences].
+     * Called when [WidgetRestoredReceiver] rewrites the store in place while
+     * the launcher process is already running, so a live ViewModel adopts the
+     * remapped IDs instead of rendering stale ones or overwriting them on the
+     * next mutation.
+     */
+    fun reload() {
+        pages = loadPages()
+        homeIds = loadHomeIds()
+    }
+
+    /**
      * Rewrites every persisted widget reference from its old, backed-up ID to
      * the new ID the platform reallocated on this device, applying the mapping
      * the restore broadcast supplied (see [restoredWidgetIdMapping]). Called
@@ -237,14 +249,15 @@ internal class WidgetStore(context: Context) {
      * Page order and grouping are preserved. A mapped ID takes its new value.
      * An old ID absent from [oldToNew] was not restored by the platform (its
      * provider opted out of backup, or its binding didn't survive). If it has a
-     * remembered provider ([providerRecord]) it is **kept in place** to render
-     * as a re-bindable "restore" placeholder, so the user recovers the widget
-     * in its original slot. If it has no record — a legacy widget added before
-     * provider capture — it can't be restored, so it is dropped rather than left
-     * as a permanent dead card (the pre-placeholder behavior). An unmapped ID
-     * that collides with some widget's new ID is also dropped: the
-     * freshly-remapped widget owns that ID. Custom heights and provider records
-     * follow each surviving widget to its result ID.
+     * valid remembered provider ([providerRecord]) it is **kept in place** to
+     * render as a re-bindable "restore" placeholder, so the user recovers the
+     * widget in its original slot; when its old ID collides with another
+     * widget's remapped new ID (common on a fresh device where new IDs also
+     * start at 1), it is moved to a non-colliding negative placeholder ID so
+     * both widgets survive. If it has no valid record — a legacy widget added
+     * before provider capture — it can't be restored, so it is dropped rather
+     * than left as a permanent dead card. Custom heights, spans, and provider
+     * records follow each surviving widget to its result ID.
      */
     fun applyRestoredIdMapping(oldToNew: Map<Int, Int>) {
         // No early-out on an empty map: an empty *but real* restore (nothing came
@@ -254,22 +267,7 @@ internal class WidgetStore(context: Context) {
         // a genuine restore.
         val previousIds = widgetIds
         val remappedNewIds = oldToNew.values.toHashSet()
-        // A mapped widget takes its new id. An unmapped one stays put only if it
-        // has a remembered provider to re-bind and its id doesn't collide with a
-        // remapped new id; otherwise (collision, or no way to restore) it drops.
-        fun resultId(oldId: Int): Int? = when {
-            oldToNew.containsKey(oldId) -> oldToNew[oldId]
-            oldId in remappedNewIds -> null
-            sharedPreferences.contains(providerKey(oldId)) -> oldId
-            else -> null
-        }
-
-        pages = pages
-            .map { ids -> ids.mapNotNull { id -> resultId(id) } }
-            .filter { ids -> ids.isNotEmpty() }
-            .ensureAtLeastOnePage()
-        homeIds = homeIds.mapNotNull { id -> resultId(id) }
-        // Snapshot every old height/provider before touching the store, then
+        // Snapshot every old height/span/provider before touching the store, then
         // clear all old keys and write the new ones. Widget IDs are host-local
         // and the old and new ID spaces can overlap (e.g. old 2 -> new 3 while
         // old 3 -> new 4): a single interleaved read/remove/write pass would
@@ -281,6 +279,46 @@ internal class WidgetStore(context: Context) {
         val oldHeights = previousIds.associateWith { id -> sharedPreferences.getInt(heightKey(id), -1) }
         val oldSpans = previousIds.associateWith { id -> sharedPreferences.getInt(spanKey(id), -1) }
         val oldProviders = previousIds.associateWith { id -> sharedPreferences.getString(providerKey(id), null) }
+        val hasValidProvider = previousIds.associateWith { id ->
+            oldProviders[id]?.let(WidgetProviderRecord::parse) != null
+        }
+
+        val usedIds = HashSet<Int>(remappedNewIds)
+        val resolvedIds = LinkedHashMap<Int, Int?>(previousIds.size)
+        for (oldId in previousIds) {
+            when {
+                oldToNew.containsKey(oldId) -> {
+                    val target = oldToNew.getValue(oldId)
+                    resolvedIds[oldId] = target
+                    usedIds += target
+                }
+                hasValidProvider[oldId] == true && oldId !in remappedNewIds -> {
+                    resolvedIds[oldId] = oldId
+                    usedIds += oldId
+                }
+            }
+        }
+        var nextPlaceholderId = -1
+        for (oldId in previousIds) {
+            if (resolvedIds.containsKey(oldId)) continue
+            if (hasValidProvider[oldId] == true) {
+                while (nextPlaceholderId in usedIds || nextPlaceholderId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    nextPlaceholderId--
+                }
+                resolvedIds[oldId] = nextPlaceholderId
+                usedIds += nextPlaceholderId
+                nextPlaceholderId--
+            } else {
+                resolvedIds[oldId] = null
+            }
+        }
+
+        pages = pages
+            .map { ids -> ids.mapNotNull { id -> resolvedIds[id] } }
+            .filter { ids -> ids.isNotEmpty() }
+            .ensureAtLeastOnePage()
+        homeIds = homeIds.mapNotNull { id -> resolvedIds[id] }
+
         val editor = sharedPreferences.edit()
         previousIds.forEach { oldId ->
             editor.remove(heightKey(oldId))
@@ -288,7 +326,7 @@ internal class WidgetStore(context: Context) {
             editor.remove(providerKey(oldId))
         }
         for (oldId in previousIds) {
-            val target = resultId(oldId) ?: continue
+            val target = resolvedIds[oldId] ?: continue
             oldHeights.getValue(oldId).let { height -> if (height != -1) editor.putInt(heightKey(target), height) }
             oldSpans.getValue(oldId).let { span -> if (span != -1) editor.putInt(spanKey(target), span) }
             oldProviders[oldId]?.let { record -> editor.putString(providerKey(target), record) }

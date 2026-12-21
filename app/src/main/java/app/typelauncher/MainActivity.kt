@@ -5,6 +5,7 @@ import android.app.ActivityOptions
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks2
 import android.content.ComponentName
@@ -358,10 +359,12 @@ class MainActivity : ComponentActivity() {
                     // is the same case as removeWidget's: the ID is already
                     // untracked, so the next start's orphan sweep releases it.
                     lifecycleScope.launch(ioDispatcher) {
-                        runCatching { appWidgetHost.deleteAppWidgetId(restoreTarget) }
-                            .onFailure { exception ->
-                                LauncherDebugLog.failure(exception, "restore: failed to release old id=%s", restoreTarget)
-                            }
+                        if (restoreTarget > 0) {
+                            runCatching { appWidgetHost.deleteAppWidgetId(restoreTarget) }
+                                .onFailure { exception ->
+                                    LauncherDebugLog.failure(exception, "restore: failed to release old id=%s", restoreTarget)
+                                }
+                        }
                         withContext(Dispatchers.Main) { appWidgetHost.forgetWidgetSize(restoreTarget) }
                     }
                 }
@@ -657,6 +660,7 @@ class MainActivity : ComponentActivity() {
         syncKioskLockGrant()
         observeHomeReady()
         observeWorkProfileAvailability()
+        observeWidgetRestore()
         checkPlayUpdate()
         LauncherDebugLog.event("setContent begin")
         androidTrace("launcher.set_content") {
@@ -1690,6 +1694,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Re-runs widget reconciliation when [WidgetRestoredReceiver] rewrites
+     * [WidgetStore] while this process is already alive, so `strandedWidgetIds`
+     * and the misbound sweep reflect the newly remapped IDs immediately.
+     */
+    private fun observeWidgetRestore() {
+        lifecycleScope.launch {
+            viewModel.uiState
+                .map { it.widgetRestoreToken }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    reconcileOrphanedWidgets(force = true)
+                }
+        }
+    }
+
     private fun observeHomeReady() {
         lifecycleScope.launch {
             viewModel.uiState.map { it.isHomeReady }.first { ready -> ready }
@@ -1714,26 +1735,23 @@ class MainActivity : ComponentActivity() {
     private var hasReconciledWidgets = false
 
     /**
-     * One-shot startup sweep of widget IDs the host has allocated but the
-     * launcher no longer tracks — leaked by crashes / process death mid-add and
-     * by the historical configure-cancel bug — deleting each so its bound
-     * instance is released. Runs off the main thread (the host ID query and
-     * deletes are Binder IPCs) and after home-ready so it never competes with
-     * the cold-start app load. Deferred to here, not `onCreate`, because the
-     * persisted widget set is already published in `uiState` by then.
+     * Startup sweep (and post-restore re-sweep when [force] is true) of widget
+     * IDs the host has allocated vs. what the launcher tracks.
+     *
+     * Runs off the main thread (the host ID query and deletes are Binder IPCs)
+     * and after home-ready so it never competes with the cold-start app load.
      *
      * Deliberately one-directional: it never prunes an ID the launcher tracks
-     * but the host hasn't allocated. A backup restore repopulates the widget
-     * store before the platform's `ACTION_APPWIDGET_HOST_RESTORED` remap
-     * (`WidgetRestoredReceiver`) has run and before providers — which reinstall
-     * asynchronously over minutes to hours — are back, so a widget the user
-     * still wants routinely reads as "not allocated here" during that window.
-     * Deleting on that signal would destroy the restored layout mid-flight.
-     * Instead it *publishes* that set (`setStrandedWidgetIds`) so those widgets
-     * render as re-bindable restore placeholders; nothing is deleted.
+     * but the host hasn't allocated, publishing those IDs via
+     * `setStrandedWidgetIds` so they render as re-bindable restore
+     * placeholders. And while any tracked ID is stranded (the exact state when
+     * the launcher starts after a backup restore before
+     * `ACTION_APPWIDGET_HOST_RESTORED` arrives), orphan deletion is deferred
+     * (see [reconcileHostWidgets]) so platform-restored widget IDs are never
+     * deleted out from under a pending restore broadcast.
      */
-    private fun reconcileOrphanedWidgets() {
-        if (hasReconciledWidgets || !::appWidgetHost.isInitialized) return
+    private fun reconcileOrphanedWidgets(force: Boolean = false) {
+        if ((!force && hasReconciledWidgets) || !::appWidgetHost.isInitialized) return
         hasReconciledWidgets = true
         lifecycleScope.launch(ioDispatcher) {
             val allocatedIds = runCatching { appWidgetHost.appWidgetIds }.getOrElse { exception ->
@@ -1748,7 +1766,7 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             val knownWidgetIds = viewModel.uiState.value.widgetIds
-            val orphans = orphanedAllocatedWidgetIds(
+            val reconciliation = reconcileHostWidgets(
                 allocatedIds = allocatedIds,
                 knownWidgetIds = knownWidgetIds,
                 pendingWidgetId = widgetAddFlow.pendingWidgetId,
@@ -1756,17 +1774,8 @@ class MainActivity : ComponentActivity() {
                 // is tracked here, not yet in pendingWidgetId — spare it too.
                 bindingWidgetId = bindingWidgetId,
             )
-            // Widgets the launcher tracks that the host hasn't allocated here —
-            // restore residue. Read only, never deleted (see the KDoc): they
-            // render as re-bindable restore placeholders. Excludes the two
-            // in-flight IDs so an add racing the sweep isn't mislabeled stranded.
-            val allocatedSet = allocatedIds.toHashSet()
-            val stranded = knownWidgetIds.filterTo(mutableSetOf()) { id ->
-                id != AppWidgetManager.INVALID_APPWIDGET_ID &&
-                    id != widgetAddFlow.pendingWidgetId &&
-                    id != bindingWidgetId &&
-                    id !in allocatedSet
-            }
+            val orphans = reconciliation.orphansToDelete
+            val stranded = reconciliation.strandedIds
             if (orphans.isNotEmpty()) {
                 LauncherDebugLog.event("widget reconciliation deleting %s orphaned ids=%s", orphans.size, orphans)
                 orphans.forEach { id ->
@@ -1780,6 +1789,20 @@ class MainActivity : ComponentActivity() {
                                 id,
                             )
                         }
+                }
+            } else if (stranded.isNotEmpty()) {
+                val deferredOrphans = orphanedAllocatedWidgetIds(
+                    allocatedIds = allocatedIds,
+                    knownWidgetIds = knownWidgetIds,
+                    pendingWidgetId = widgetAddFlow.pendingWidgetId,
+                    bindingWidgetId = bindingWidgetId,
+                )
+                if (deferredOrphans.isNotEmpty()) {
+                    LauncherDebugLog.event(
+                        "widget reconciliation deferring %s orphan delete(s) while %s widget(s) are stranded",
+                        deferredOrphans.size,
+                        stranded.size,
+                    )
                 }
             }
             // forgetWidgetSize and the stranded publish touch main-thread-confined
@@ -1846,6 +1869,7 @@ class MainActivity : ComponentActivity() {
                 val state = viewModel.uiState.value
                 val personalUser = Process.myUserHandle()
                 val launcherApps = getSystemService<LauncherApps>()
+                val userManager = getSystemService<UserManager>()
                 val candidates = state.widgetIds.filter { id ->
                     id != AppWidgetManager.INVALID_APPWIDGET_ID &&
                         id != widgetAddFlow.pendingWidgetId &&
@@ -1854,33 +1878,40 @@ class MainActivity : ComponentActivity() {
                 // Explicit kind only — null for a legacy record, which is then
                 // skipped (see the KDocs).
                 val recordProfileKind: (Int) -> WidgetProfileKind? = { id -> viewModel.widgetProviderRecord(id)?.profileKind }
-                // Classified by the same rule the record was written with
-                // (widgetProfileKind), so a private-space binding compares
-                // equal to the record a private-space widget was written with
-                // and unequal to a personal one.
+                // Snapshot each candidate's AppWidgetProviderInfo once so both
+                // profile-kind comparison and legacy-record backfill see the
+                // same binding without repeating the Binder IPC.
+                val boundInfos = HashMap<Int, AppWidgetProviderInfo?>(candidates.size)
                 val boundProfileKind: (Int) -> WidgetProfileKind? = { id ->
-                    try {
-                        appWidgetManager.getAppWidgetInfo(id)?.profile
-                            ?.let { profile -> launcherApps.widgetProfileKind(profile, personalUser) }
+                    val info = try {
+                        appWidgetManager.getAppWidgetInfo(id)
                     } catch (exception: RuntimeException) {
                         // A Binder or profile transition mid-query; unknown for
                         // this run, re-checked on the next.
                         LauncherDebugLog.failure(exception, "misbound sweep: getAppWidgetInfo failed id=%s", id)
                         null
                     }
+                    boundInfos[id] = info
+                    info?.profile?.let { profile -> launcherApps.widgetProfileKind(profile, personalUser) }
                 }
-                // The non-destructive half (restoreOfferChanges) offers a work
-                // record whose binding resolves to nothing restore while its
-                // provider is installed in an available work profile, and
-                // withdraws the offer once the binding resolves. Providers
-                // installed in the non-personal profiles count only while
-                // *every* such profile is unlocked and unpaused: a valid work
-                // binding resolves to nothing while its own profile is away,
-                // and the record doesn't say which profile that is. Read once
-                // per sweep, lazily, so a sweep with no unresolved work record
-                // queries no profile at all; a wrong offer costs nothing but a
-                // placeholder that the next sweep reclaims.
-                val userManager = getSystemService<UserManager>()
+                // The non-destructive half (restoreOfferChanges) offers a
+                // personal or work record whose binding resolves to nothing
+                // restore while its provider is installed in an available
+                // matching profile, and withdraws the offer once the binding
+                // resolves. Personal providers are always unlocked; work
+                // providers count only while *every* managed profile is
+                // unlocked and unpaused. Both sets are queried lazily, once
+                // per sweep, only when an unresolved widget of that kind exists.
+                val personalProviders: Set<ComponentName> by lazy(LazyThreadSafetyMode.NONE) {
+                    try {
+                        appWidgetManager.getInstalledProvidersForProfile(personalUser)
+                            .map { info -> info.provider }
+                            .toHashSet()
+                    } catch (exception: RuntimeException) {
+                        LauncherDebugLog.failure(exception, "misbound sweep: personal providers unavailable")
+                        emptySet()
+                    }
+                }
                 val workProviders: Set<ComponentName> by lazy(LazyThreadSafetyMode.NONE) {
                     val profiles = try {
                         launcherApps?.profiles.orEmpty()
@@ -1920,6 +1951,9 @@ class MainActivity : ComponentActivity() {
                     workProviderHasReturned = { id ->
                         viewModel.widgetProviderRecord(id)?.component?.let { component -> component in workProviders } ?: false
                     },
+                    personalProviderHasReturned = { id ->
+                        viewModel.widgetProviderRecord(id)?.component?.let { component -> component in personalProviders } ?: false
+                    },
                 )
                 val released = decisions.release.filterTo(mutableSetOf()) { id ->
                     runCatching { appWidgetHost.deleteAppWidgetId(id) }
@@ -1927,6 +1961,30 @@ class MainActivity : ComponentActivity() {
                             LauncherDebugLog.failure(exception, "misbound sweep: failed to release id=%s", id)
                         }
                         .isSuccess
+                }
+                // Backfill missing or same-device legacy (profileKind == null)
+                // provider records on live, non-misbound widgets so future
+                // backup restores have complete provider and profile-kind data.
+                val remainingStranded = (state.strandedWidgetIds + released + decisions.offer) - decisions.reclaim.toSet()
+                val backfills = mutableListOf<Pair<Int, WidgetProviderRecord>>()
+                for (id in candidates) {
+                    if (id in decisions.release || id in remainingStranded) continue
+                    val info = boundInfos[id] ?: continue
+                    val existing = viewModel.widgetProviderRecord(id)
+                    if (existing != null && existing.profileKind != null) continue
+                    val profile = info.profile ?: personalUser
+                    val serial = try {
+                        userManager?.getSerialNumberForUser(profile) ?: 0L
+                    } catch (exception: RuntimeException) {
+                        LauncherDebugLog.failure(exception, "misbound sweep: serial unavailable for profile=%s", profile.hashCode())
+                        continue
+                    }
+                    val kind = launcherApps.widgetProfileKind(profile, personalUser)
+                    if (existing != null && (kind == null || existing.component != info.provider || existing.profileSerial != serial)) {
+                        continue
+                    }
+                    val label = info.loadLabel(packageManager)?.takeIf { it.isNotBlank() } ?: info.provider.packageName
+                    backfills += id to WidgetProviderRecord(info.provider, serial, label, profileKind = kind)
                 }
                 if (decisions.release.isNotEmpty()) {
                     LauncherDebugLog.event("misbound sweep released %s of %s ids=%s", released.size, decisions.release.size, decisions.release)
@@ -1937,11 +1995,12 @@ class MainActivity : ComponentActivity() {
                 if (decisions.reclaim.isNotEmpty()) {
                     LauncherDebugLog.event("misbound sweep reclaiming ids=%s", decisions.reclaim)
                 }
-                if (released.isEmpty() && decisions.offer.isEmpty() && decisions.reclaim.isEmpty()) return@launch
+                if (released.isEmpty() && decisions.offer.isEmpty() && decisions.reclaim.isEmpty() && backfills.isEmpty()) return@launch
                 withContext(Dispatchers.Main) {
                     released.forEach { id -> appWidgetHost.forgetWidgetSize(id) }
                     viewModel.addStrandedWidgetIds(released + decisions.offer)
                     viewModel.removeStrandedWidgetIds(decisions.reclaim.toSet())
+                    backfills.forEach { (id, record) -> viewModel.backfillWidgetProvider(id, record) }
                 }
             } finally {
                 withContext(NonCancellable + Dispatchers.Main) {

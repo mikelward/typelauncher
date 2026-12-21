@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -707,6 +708,9 @@ internal class LauncherViewModel(
     }
 
     init {
+        viewModelScope.launch {
+            WidgetRestoreEvents.generation.drop(1).collect { reloadWidgetsFromStore() }
+        }
         // Whether to offer AI sorting at all: a package lookup, off the main
         // thread, that never touches ML Kit (see isAiCorePresent).
         viewModelScope.launch {
@@ -4593,12 +4597,18 @@ internal class LauncherViewModel(
             // The widget may have been removed while the lookup ran; don't
             // resurrect a provider entry for an ID that's no longer tracked.
             if (appWidgetId !in widgetStore.widgetIds) return@launch
-            widgetStore.setProvider(appWidgetId, record)
+            val existing = widgetStore.providerRecord(appWidgetId)
+            val resolvedRecord = if (record.profileKind == null && existing != null && existing.component == record.component) {
+                record.copy(profileKind = existing.profileKind)
+            } else {
+                record
+            }
+            widgetStore.setProvider(appWidgetId, resolvedRecord)
             _uiState.update { it.copy(widgetProviderLabels = widgetStore.providerLabels) }
             LauncherDebugLog.event(
                 "rememberWidgetProvider id=%s component=%s",
                 appWidgetId,
-                record.component.flattenToShortString(),
+                resolvedRecord.component.flattenToShortString(),
             )
         }
     }
@@ -4759,6 +4769,69 @@ internal class LauncherViewModel(
         if (ids.isEmpty()) return
         LauncherDebugLog.event("removeStrandedWidgetIds %s ids=%s", ids.size, ids)
         _uiState.update { it.copy(strandedWidgetIds = it.strandedWidgetIds - ids) }
+    }
+
+    /**
+     * Reloads [widgetStore] after [WidgetRestoredReceiver] rewrites it on disk
+     * while this process is already running, publishing the remapped IDs and
+     * bumping [LauncherUiState.widgetRestoreToken] so [MainActivity] re-runs
+     * widget reconciliation against the fresh IDs.
+     */
+    private fun reloadWidgetsFromStore() {
+        widgetStore.reload()
+        LauncherDebugLog.event("reloadWidgetsFromStore ids=%s", widgetStore.widgetIds)
+        _uiState.update {
+            val widgetPages = widgetStore.widgetPages
+            val clamped = it.lastWidgetPage.coerceInWidgetPages(widgetPages)
+            val destination = if (it.destination is LauncherDestination.Widgets) {
+                LauncherDestination.Widgets(it.destination.pageIndex.coerceInWidgetPages(widgetPages))
+            } else {
+                it.destination
+            }
+            it.copy(
+                destination = destination,
+                lastWidgetPage = clamped,
+                widgetIds = widgetStore.widgetIds,
+                homeWidgetIds = widgetStore.homeWidgetIds,
+                widgetPages = widgetPages,
+                widgetHeights = widgetStore.customHeights,
+                widgetSpans = widgetStore.customSpans,
+                widgetProviderLabels = widgetStore.providerLabels,
+                strandedWidgetIds = it.strandedWidgetIds.intersect(widgetStore.widgetIds.toSet()),
+                widgetRestoreToken = it.widgetRestoreToken + 1,
+            )
+        }
+        logState("reloadWidgetsFromStore")
+    }
+
+    /**
+     * Backfills a provider record onto a live bound widget that either predates
+     * provider capture (`existing == null`) or carries a pre-kind legacy record
+     * on the same device (`existing.profileKind == null` with a matching
+     * component and user serial), so its next backup restore has full provider
+     * and profile-kind metadata. Never overwrites a record that already carries
+     * a [WidgetProfileKind].
+     */
+    fun backfillWidgetProvider(appWidgetId: Int, record: WidgetProviderRecord) {
+        if (appWidgetId !in widgetStore.widgetIds) return
+        val existing = widgetStore.providerRecord(appWidgetId)
+        val shouldWrite = when {
+            existing == null -> true
+            existing.profileKind == null &&
+                record.profileKind != null &&
+                existing.component == record.component &&
+                existing.profileSerial == record.profileSerial -> true
+            else -> false
+        }
+        if (!shouldWrite) return
+        widgetStore.setProvider(appWidgetId, record)
+        _uiState.update { it.copy(widgetProviderLabels = widgetStore.providerLabels) }
+        LauncherDebugLog.event(
+            "backfillWidgetProvider id=%s component=%s kind=%s",
+            appWidgetId,
+            record.component.flattenToShortString(),
+            record.profileKind,
+        )
     }
 
     fun openSettings() {

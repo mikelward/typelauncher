@@ -4,16 +4,20 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -470,6 +474,76 @@ class WidgetRestoreTest {
                 profileKindOf = { user -> if (user == personal) WidgetProfileKind.PERSONAL else null },
             ),
         )
+    }
+
+    @Test
+    fun receiverUpdatesRunningLauncherViewModelWhenRestoreBroadcastArrives() {
+        WidgetStore(context).apply {
+            add(10)
+            addToHome(11)
+            setProvider(10, WidgetProviderRecord(CALENDAR, 0L, "Schedule", WidgetProfileKind.PERSONAL))
+        }
+        val viewModel = LauncherViewModel(
+            app = ApplicationProvider.getApplicationContext(),
+            workPackages = emptySet(),
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(listOf(10)), viewModel.uiState.value.widgetPages)
+        assertEquals(listOf(11), viewModel.uiState.value.homeWidgetIds)
+        val tokenBefore = viewModel.uiState.value.widgetRestoreToken
+
+        // Broadcast arrives while the launcher process is already alive.
+        WidgetRestoredReceiver().onReceive(
+            context,
+            hostRestoredIntent(APP_WIDGET_HOST_ID, oldIds = intArrayOf(10, 11), newIds = intArrayOf(40, 41)),
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val state = viewModel.uiState.value
+        assertEquals(listOf(listOf(40)), state.widgetPages)
+        assertEquals(listOf(41), state.homeWidgetIds)
+        assertEquals(mapOf(40 to "Schedule"), state.widgetProviderLabels)
+        assertTrue("widgetRestoreToken must bump so MainActivity re-reconciles", state.widgetRestoreToken > tokenBefore)
+
+        // Subsequent mutations in the live ViewModel must not clobber the
+        // remapped IDs with stale pre-restore state.
+        viewModel.removeWidget(41)
+        assertEquals(listOf(listOf(40)), WidgetStore(context).widgetPages)
+        assertEquals(emptyList<Int>(), WidgetStore(context).homeWidgetIds)
+    }
+
+    @Test
+    fun backfillWidgetProviderPopulatesMissingAndSameDeviceLegacyRecordsOnly() {
+        WidgetStore(context).apply {
+            add(1) // no record yet
+            add(2) // legacy record, same device serial
+            add(3) // legacy record, different device serial (cross-device restore)
+            add(4) // already has profileKind
+            setProvider(2, WidgetProviderRecord(CALENDAR, 0L, "Schedule", profileKind = null))
+            setProvider(3, WidgetProviderRecord(CALENDAR, 99L, "Schedule", profileKind = null))
+            setProvider(4, WidgetProviderRecord(CALENDAR, 10L, "Schedule", profileKind = WidgetProfileKind.WORK))
+        }
+        val viewModel = LauncherViewModel(
+            app = ApplicationProvider.getApplicationContext(),
+            workPackages = emptySet(),
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val personalRecord = WidgetProviderRecord(CALENDAR, 0L, "Schedule", WidgetProfileKind.PERSONAL)
+        viewModel.backfillWidgetProvider(1, personalRecord)
+        viewModel.backfillWidgetProvider(2, personalRecord)
+        viewModel.backfillWidgetProvider(3, personalRecord)
+        viewModel.backfillWidgetProvider(4, personalRecord)
+
+        assertEquals(personalRecord, viewModel.widgetProviderRecord(1))
+        assertEquals(personalRecord, viewModel.widgetProviderRecord(2))
+        // Different serial on a legacy record could be a cross-device restore:
+        // never invent a kind on it.
+        assertEquals(WidgetProviderRecord(CALENDAR, 99L, "Schedule", profileKind = null), viewModel.widgetProviderRecord(3))
+        // Existing known kind is never overwritten.
+        assertEquals(WidgetProviderRecord(CALENDAR, 10L, "Schedule", profileKind = WidgetProfileKind.WORK), viewModel.widgetProviderRecord(4))
     }
 
     private fun workUser(userId: Int): UserHandle = UserHandle.getUserHandleForUid(userId * 100_000 + 10_000)

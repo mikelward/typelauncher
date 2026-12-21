@@ -819,6 +819,10 @@ internal data class LauncherUiState(
     // RemoteViews so the widget recovers promptly. Personal-profile widgets
     // ignore it, so the common case never recreates a host view.
     val workProfileWidgetRefreshToken: Int = 0,
+    // Bumped when WidgetRestoredReceiver remaps widget IDs while this process
+    // is already alive, so MainActivity reloads its stranded/misbound sweeps
+    // against the new IDs.
+    val widgetRestoreToken: Int = 0,
     val availableWidgets: List<WidgetProvider> = emptyList(),
     val isAddingWidget: Boolean = false,
     val isLoadingAvailableWidgets: Boolean = false,
