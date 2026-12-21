@@ -1,6 +1,7 @@
 package app.typelauncher
 
 import android.content.Context
+import android.telephony.TelephonyManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -10,7 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowTelephonyManager
+import java.util.Locale
 
 /** Reading Google Play pages, and mapping their categories to folders. */
 @RunWith(RobolectricTestRunner::class)
@@ -107,4 +113,34 @@ class PlayCategoryLookupTest {
         assertTrue(first.size > 1000)
         assertTrue(first === readPlayCatalog(context))
     }
+
+    @Test
+    fun phoneCountry_readsTheNetworkFirst() {
+        shadowOf(context.getSystemService(TelephonyManager::class.java)).setNetworkCountryIso("au")
+        assertEquals("au", phoneCountry(context))
+    }
+
+    @Test
+    @Config(shadows = [NoTelephonyShadow::class])
+    fun phoneCountry_onADeviceWithoutTelephony_fallsBackToTheLanguageSetting() {
+        // Android 15+ throws from these reads on a Wi-Fi-only device; the
+        // Play sort that asks must not crash for it.
+        val saved = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("en-NZ"))
+            assertEquals("NZ", phoneCountry(context))
+        } finally {
+            Locale.setDefault(saved)
+        }
+    }
+}
+
+/** A device without telephony, as Android 15+ answers apps targeting it. */
+@Implements(TelephonyManager::class)
+class NoTelephonyShadow : ShadowTelephonyManager() {
+    @Implementation
+    override fun getNetworkCountryIso(): String = throw UnsupportedOperationException("no FEATURE_TELEPHONY_RADIO_ACCESS")
+
+    @Implementation
+    override fun getSimCountryIso(): String = throw UnsupportedOperationException("no FEATURE_TELEPHONY_SUBSCRIPTION")
 }

@@ -196,8 +196,24 @@ internal const val PLAY_SORT_RETRY_MILLIS = 10 * 60_000L
  */
 internal fun phoneCountry(context: android.content.Context): String? {
     val telephony = context.getSystemService(android.telephony.TelephonyManager::class.java)
-    return listOfNotNull(telephony?.networkCountryIso, telephony?.simCountryIso, java.util.Locale.getDefault().country)
-        .firstOrNull { it.length == 2 }
+    fun String?.usable() = this?.takeIf { it.length == 2 }
+    return telephonyCountry("network") { telephony?.networkCountryIso }.usable()
+        ?: telephonyCountry("SIM") { telephony?.simCountryIso }.usable()
+        ?: java.util.Locale.getDefault().country.usable()
+}
+
+/**
+ * One telephony country reading, or null when the device can't give it.
+ * Apps targeting Android 15 or later get an `UnsupportedOperationException`
+ * from these reads on a device without telephony (a Wi-Fi-only tablet, which
+ * the manifest lets install), and that escaped the Play sort's coroutine and
+ * crashed the launcher. Falling through to the next source is the answer.
+ */
+private inline fun telephonyCountry(source: String, read: () -> String?): String? = try {
+    read()
+} catch (exception: UnsupportedOperationException) {
+    LauncherDebugLog.event("playSort %s country unavailable: %s", source, exception.javaClass.simpleName)
+    null
 }
 
 /** The installer Android records for [packageName], or null when it records none. */
