@@ -15,6 +15,9 @@ Gumtree and Amex UK were never found from the runner's US view). A seed is
 read in the first country that has it. Apps already shipped are read only
 once nothing else is left, for the neighbors they lead to.
 
+A run that finds nothing left to read completes the round; the next run starts
+another by reading the category pages again, so new apps keep arriving.
+
 State is saved as it goes, so a stopped run resumes where it left off:
 
     scripts/play-catalog/crawl.py --state STATE_DIR --target 50000 --hours 5
@@ -60,6 +63,9 @@ INSTALLS = re.compile(r'"[0-9,]+\+",([0-9]+),[0-9]+')
 # Times an app page may fail (no network, a timeout, a server error) before
 # it's left out.
 MAX_ATTEMPTS = 3
+# Pages read with no app link on any of them before a run counts as broken: a
+# handful can miss by chance, but every category page has links.
+MIN_PAGES_TO_JUDGE = 20
 
 
 class SlowDown(Exception):
@@ -110,6 +116,9 @@ class Crawl:
         self.failures = {}  # package -> failed attempts
         self.spacing = 0
         self.last_request = None
+        # This run's pages asked for, and those with an app link on them.
+        self.pages_asked = 0
+        self.pages_with_apps = 0
         self.load()
 
     def fetch(self, path):
@@ -119,10 +128,39 @@ class Crawl:
             wait = self.last_request + self.spacing - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
+        self.pages_asked += 1
         try:
-            return fetch(path)
+            page = fetch(path)
         finally:
             self.last_request = time.monotonic()
+        if page and APP_LINK.search(page):
+            self.pages_with_apps += 1
+        return page
+
+    def broken(self):
+        """Whether Google Play refused this run's pages or changed their form."""
+        return self.pages_asked >= MIN_PAGES_TO_JUDGE and self.pages_with_apps == 0
+
+    def page_key(self, category, country):
+        return "category:" + category + (":" + country if country else "")
+
+    def unread_shipped(self):
+        """Apps kept unread from the shipped catalog (a count of 0)."""
+        return sorted(p for p, (_, count) in self.apps.items()
+                      if count == 0 and p not in self.shipped_read)
+
+    def start_new_round_if_complete(self):
+        """Once everything found has been read, reads the category pages again.
+        Apps turned down before get another look where one turns up, since
+        downloads grow; apps kept, seeds and developers' pages aren't reread."""
+        every_page = {self.page_key(category, country)
+                      for country in self.countries for category in CATEGORIES}
+        if self.queue or not every_page <= self.pages_done or self.unread_shipped():
+            return
+        logging.info("the last round is complete: reading the category pages again")
+        self.pages_done = set()
+        self.seen = set(self.apps) | self.local
+        self.failures = {}
 
     def path(self, name):
         return os.path.join(self.state_dir, name)
@@ -263,6 +301,7 @@ class Crawl:
         for package, category in known.items():
             if not category.startswith("GAME"):
                 self.apps.setdefault(package, [category, 0])
+        self.start_new_round_if_complete()
         for package in seeds:
             self.make_local(package, 10**12)
             # A seed not kept from the runner's own view, before countries,
@@ -279,7 +318,7 @@ class Crawl:
                     logging.info("out of time reading category pages")
                     self.save()
                     return False
-                key = "category:" + category + (":" + country if country else "")
+                key = self.page_key(category, country)
                 try:
                     self.crawl_page(key, "/store/apps/category/" + category + "?hl=en", 10**11, country)
                 except SlowDown:
@@ -298,8 +337,7 @@ class Crawl:
                 # catalog (a count of 0), for their neighbors (maintainer,
                 # 2026-11-24: the crawl ran dry at 12,700 apps, with the
                 # shipped ones' neighbors never visited).
-                unread = sorted(p for p, (_, count) in self.apps.items()
-                                if count == 0 and p not in self.shipped_read)
+                unread = self.unread_shipped()
                 if not unread:
                     break
                 logging.info("queue empty; reading %d shipped apps for their neighbors", len(unread))
@@ -406,12 +444,13 @@ def main():
             deadline = time.monotonic() + args.hours * 3600 if args.hours else None
             known = read_catalog(args.known) if args.known else {}
             logging.info("%d apps known from the shipped catalog", len(known))
-            if crawl.run(seeds, args.target, args.spacing, deadline, known):
-                # Every scheduled run would otherwise pass doing nothing, as
-                # runs did for a day before 2026-11-24.
-                logging.error("ran dry: %d apps, short of the target of %d, with nothing left to fetch",
-                              len(crawl.apps), args.target)
+            complete = crawl.run(seeds, args.target, args.spacing, deadline, known)
+            if crawl.broken():
+                logging.error("no app links on any of the %d pages asked for: Google Play "
+                              "is refusing the crawl or has changed its pages", crawl.pages_asked)
                 return 2
+            if complete:
+                logging.info("round complete: %d apps, with nothing left to read", len(crawl.apps))
     except KeyboardInterrupt:
         crawl.save()
         logging.info("interrupted; state saved")
