@@ -90,6 +90,23 @@ internal fun reconcileHostWidgets(
 }
 
 /**
+ * Whether the host looks restored from a backup but not yet renumbered: it
+ * holds IDs the launcher doesn't track, while IDs the launcher tracks are
+ * missing from it. Until `ACTION_APPWIDGET_HOST_RESTORED` says which new ID
+ * replaces which old one, a tracked ID that *is* on the host may belong to a
+ * different widget than its remembered record, so nothing may be judged by
+ * comparing the two.
+ */
+internal fun isRestoreRenumberingPending(
+    allocatedIds: IntArray,
+    knownWidgetIds: Collection<Int>,
+    pendingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+    bindingWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+): Boolean =
+    reconcileHostWidgets(allocatedIds, knownWidgetIds, pendingWidgetId, bindingWidgetId).strandedIds.isNotEmpty() &&
+        orphanedAllocatedWidgetIds(allocatedIds, knownWidgetIds, pendingWidgetId, bindingWidgetId).isNotEmpty()
+
+/**
  * Tracked widgets whose live binding sits in a different profile from the one
  * their [WidgetProviderRecord] remembers — a work-profile widget the platform's
  * backup restore re-bound to the personal copy of the same provider.
@@ -191,7 +208,9 @@ internal data class SweepDecisions(val release: List<Int>, val offer: List<Int>,
  * snapshot; a binding that changes after it is a providers-changed callback
  * away from the next sweep. Ids the caller fails to release stay as they
  * are, judged again next run — an offer never applies to a resolved binding,
- * so nothing is lost by computing offers before the releases land.
+ * so nothing is lost by computing offers before the releases land. While
+ * [restoreRenumberingPending] (see [isRestoreRenumberingPending]) nothing is
+ * released: the re-sweep after the renumbering judges it.
  */
 internal fun sweepDecisions(
     candidates: Collection<Int>,
@@ -200,13 +219,18 @@ internal fun sweepDecisions(
     boundProfileKind: (Int) -> WidgetProfileKind?,
     workProviderHasReturned: (Int) -> Boolean,
     personalProviderHasReturned: (Int) -> Boolean = { false },
+    restoreRenumberingPending: Boolean = false,
 ): SweepDecisions {
     val bound: Map<Int, WidgetProfileKind?> = candidates.associateWith(boundProfileKind)
-    val release = misboundRestoredWidgetIds(
-        knownWidgetIds = candidates.filter { id -> id !in strandedWidgetIds },
-        recordProfileKind = recordProfileKind,
-        boundProfileKind = bound::get,
-    )
+    val release = if (restoreRenumberingPending) {
+        emptyList()
+    } else {
+        misboundRestoredWidgetIds(
+            knownWidgetIds = candidates.filter { id -> id !in strandedWidgetIds },
+            recordProfileKind = recordProfileKind,
+            boundProfileKind = bound::get,
+        )
+    }
     val offers = restoreOfferChanges(
         knownWidgetIds = candidates.filter { id -> id !in release },
         strandedWidgetIds = strandedWidgetIds,
