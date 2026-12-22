@@ -3917,14 +3917,25 @@ internal class LauncherViewModel(
         logState("toggleDock")
     }
 
+    /** The ids of the apps and folders on screen in [store]'s dock. */
+    private fun LauncherUiState.shownOccupantIds(store: DockedAppStore): Set<String> {
+        val (apps, folders) = if (store === workDockedAppStore) {
+            workDockedApps to workDockFolders
+        } else {
+            dockedApps to dockFolders
+        }
+        return apps.mapTo(HashSet()) { it.id }.apply { folders.mapTo(this) { it.id } }
+    }
+
     fun reorderDockedApps(appId: String, row: Int, column: Int) {
         val state = _uiState.value
         LauncherDebugLog.event("reorderDockedApps appId=%s row=%s column=%s", appId, row, column)
+        val columns = deviceRenderableDockIconCount(state.dockIconSizeDp)
         dockedAppStore.move(
             appId = appId,
-            row = row,
+            row = dockedAppStore.keptRow(row, state.shownOccupantIds(dockedAppStore), columns),
             column = column,
-            columnCount = deviceRenderableDockIconCount(state.dockIconSizeDp),
+            columnCount = columns,
             sortOrder = state.appListSortOrder,
         )
         refreshLists()
@@ -3957,8 +3968,10 @@ internal class LauncherViewModel(
         val state = _uiState.value
         LauncherDebugLog.event("%s appId=%s row=%s column=%s", tag, appId, row, column)
         val columns = deviceRenderableDockIconCount(state.dockIconSizeDp)
+        // Before docking, which can bring a row back into sight.
+        val keptRow = store.keptRow(row, state.shownOccupantIds(store), columns)
         store.dock(appId, columns)
-        store.move(appId, row, column, columns, state.appListSortOrder)
+        store.move(appId, keptRow, column, columns, state.appListSortOrder)
         refreshLists()
         logState(tag)
     }
@@ -4028,11 +4041,12 @@ internal class LauncherViewModel(
     fun reorderWorkDockedApps(appId: String, row: Int, column: Int) {
         val state = _uiState.value
         LauncherDebugLog.event("reorderWorkDockedApps appId=%s row=%s column=%s", appId, row, column)
+        val columns = deviceRenderableDockIconCount(state.dockIconSizeDp)
         workDockedAppStore.move(
             appId = appId,
-            row = row,
+            row = workDockedAppStore.keptRow(row, state.shownOccupantIds(workDockedAppStore), columns),
             column = column,
-            columnCount = deviceRenderableDockIconCount(state.dockIconSizeDp),
+            columnCount = columns,
             sortOrder = state.appListSortOrder,
         )
         refreshLists()
@@ -4146,8 +4160,9 @@ internal class LauncherViewModel(
         val state = _uiState.value
         val columns = deviceRenderableDockIconCount(state.dockIconSizeDp)
         val store = folderStoreFor(folderId)
+        val keptRow = store.keptRow(row, state.shownOccupantIds(store), columns)
         store.removeFromFolder(folderId, appId, columns)
-        store.move(appId, row, column, columns, state.appListSortOrder)
+        store.move(appId, keptRow, column, columns, state.appListSortOrder)
         refreshLists()
         logState("moveDockFolderMemberToDock")
     }
