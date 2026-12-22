@@ -129,6 +129,20 @@ internal class DockedAppStore(
         }
     }
 
+    /**
+     * The row [move] takes for the [shownRow]th row on screen, where only
+     * [shownIds] are drawn. A row whose every occupant is out of sight (paused
+     * work apps, hidden or uninstalled apps) isn't drawn at all, so the rows
+     * below it sit higher on screen than they're kept. A row past the last one
+     * drawn becomes a new row after every kept one.
+     */
+    fun keptRow(shownRow: Int, shownIds: Set<String>, columnCount: Int): Int = synchronized(lock) {
+        val kept = resolvedDockPositions(dockedIds.toList(), dockPositions, columnCount)
+        val shownRows = kept.filterKeys { it in shownIds }.values.map { it.row }.distinct().sorted()
+        shownRows.getOrNull(shownRow.coerceAtLeast(0))
+            ?: ((kept.values.maxOfOrNull { it.row } ?: -1) + 1)
+    }
+
     fun move(appId: String, row: Int, column: Int, columnCount: Int, sortOrder: AppListSortOrder) =
         synchronized(lock) {
             if (appId !in dockedIds) return@synchronized

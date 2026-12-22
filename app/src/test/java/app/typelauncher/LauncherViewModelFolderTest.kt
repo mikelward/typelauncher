@@ -65,6 +65,39 @@ class LauncherViewModelFolderTest {
     }
 
     @Test
+    fun droppingUnderAnUnseenDockRowLandsOnTheRowOnScreen() {
+        listOf("Mail", "Maps", "Photos", "Clock").forEach { seedApp(it, "com.example.${it.lowercase()}") }
+        val viewModel = newViewModel()
+        idle()
+        val (mail, maps, photos, clock) = listOf("Mail", "Maps", "Photos", "Clock").map { dockApp(viewModel, it) }
+        // The top row holds only an app that isn't on screen (uninstalled, or a
+        // paused work app), so the dock draws Mail's row first, then Maps's.
+        context.getSharedPreferences("docked_apps", Context.MODE_PRIVATE).edit()
+            .putString("docked_app_ids", listOf("gone", mail.id, maps.id, photos.id).joinToString("\n"))
+            .putString("docked_app_positions", "gone\t0\t0\n${mail.id}\t1\t0\n${maps.id}\t2\t0\n${photos.id}\t2\t1")
+            .commit()
+        val reloaded = newViewModel()
+        idle()
+        fun rows() = reloaded.uiState.value.dockPositions
+
+        // Onto the second row on screen, beside Maps and Photos.
+        reloaded.reorderDockedApps(mail.id, row = 1, column = 2)
+        idle()
+        assertEquals(DockPosition(rows().getValue(maps.id).row, 2), rows().getValue(mail.id))
+        assertEquals("the unseen app keeps its row", 0, rows().getValue("gone").row)
+
+        // An app from the list, dropped on what is now the only row on screen.
+        reloaded.dockAppAtPosition(clock.id, row = 0, column = 3)
+        idle()
+        assertEquals(DockPosition(rows().getValue(maps.id).row, 3), rows().getValue(clock.id))
+
+        // Below the last row on screen: a row of its own.
+        reloaded.reorderDockedApps(clock.id, row = 1, column = 0)
+        idle()
+        assertEquals(DockPosition(rows().getValue(maps.id).row + 1, 0), rows().getValue(clock.id))
+    }
+
+    @Test
     fun removingMemberDownToOneDissolvesFolder() {
         seedApp("Mail", "com.example.mail")
         seedApp("Maps", "com.example.maps")
