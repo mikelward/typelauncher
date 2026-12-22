@@ -417,13 +417,13 @@ internal const val USER_FOLDER_KEY_PREFIX = "custom-"
 
 /**
  * Whether typing [query] finds the folder called [label]: the start of its
- * name or of any word in it, ignoring case ("gam" finds Games, "anim" finds
+ * name or of any word in it, ignoring case and accents ("gam" finds Games, "anim" finds
  * Pets & animals).
  */
 internal fun folderNameMatches(label: String, query: String): Boolean {
-    val wanted = query.trim().lowercase()
+    val wanted = query.trim().withoutAccents().lowercase()
     if (wanted.isEmpty()) return false
-    val name = label.lowercase()
+    val name = label.withoutAccents().lowercase()
     return name.startsWith(wanted) || name.split(FOLDER_NAME_WORD_BREAK).any { it.startsWith(wanted) }
 }
 
