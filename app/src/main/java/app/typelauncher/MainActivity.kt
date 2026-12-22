@@ -1875,6 +1875,21 @@ class MainActivity : ComponentActivity() {
                         id != widgetAddFlow.pendingWidgetId &&
                         id != bindingWidgetId
                 }
+                val restoreRenumberingPending = try {
+                    isRestoreRenumberingPending(
+                        allocatedIds = appWidgetHost.appWidgetIds,
+                        knownWidgetIds = state.widgetIds,
+                        pendingWidgetId = widgetAddFlow.pendingWidgetId,
+                        bindingWidgetId = bindingWidgetId,
+                    )
+                } catch (exception: RuntimeException) {
+                    // Can't tell, so release nothing this run.
+                    LauncherDebugLog.failure(exception, "misbound sweep: failed to read allocated ids")
+                    true
+                }
+                if (restoreRenumberingPending) {
+                    LauncherDebugLog.event("misbound sweep releasing nothing until restored widget ids are renumbered")
+                }
                 // Explicit kind only — null for a legacy record, which is then
                 // skipped (see the KDocs).
                 val recordProfileKind: (Int) -> WidgetProfileKind? = { id -> viewModel.widgetProviderRecord(id)?.profileKind }
@@ -1954,6 +1969,7 @@ class MainActivity : ComponentActivity() {
                     personalProviderHasReturned = { id ->
                         viewModel.widgetProviderRecord(id)?.component?.let { component -> component in personalProviders } ?: false
                     },
+                    restoreRenumberingPending = restoreRenumberingPending,
                 )
                 val released = decisions.release.filterTo(mutableSetOf()) { id ->
                     runCatching { appWidgetHost.deleteAppWidgetId(id) }
@@ -1967,7 +1983,8 @@ class MainActivity : ComponentActivity() {
                 // backup restores have complete provider and profile-kind data.
                 val remainingStranded = (state.strandedWidgetIds + released + decisions.offer) - decisions.reclaim.toSet()
                 val backfills = mutableListOf<Pair<Int, WidgetProviderRecord>>()
-                for (id in candidates) {
+                // Not while renumbering is pending: the binding may be another widget's.
+                for (id in if (restoreRenumberingPending) emptyList() else candidates) {
                     if (id in decisions.release || id in remainingStranded) continue
                     val info = boundInfos[id] ?: continue
                     val existing = viewModel.widgetProviderRecord(id)

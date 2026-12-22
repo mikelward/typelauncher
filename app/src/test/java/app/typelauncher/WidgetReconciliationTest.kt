@@ -6,6 +6,8 @@ import app.typelauncher.WidgetProfileKind.OTHER
 import app.typelauncher.WidgetProfileKind.PERSONAL
 import app.typelauncher.WidgetProfileKind.WORK
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -222,6 +224,32 @@ class WidgetReconciliationTest {
         )
         assertEquals(listOf(99), postBroadcast.orphansToDelete)
         assertEquals(emptySet<Int>(), postBroadcast.strandedIds)
+    }
+
+    @Test
+    fun sweepReleasesNothingUntilRestoredIdsAreRenumbered() {
+        // Restored to a new phone: the store still lists old IDs 1 and 10, and
+        // the host's new ID 1 is a different widget that happens to share the
+        // number. Judging it by old 1's record would delete it.
+        val known = listOf(1, 10)
+        val pending = isRestoreRenumberingPending(allocatedIds = intArrayOf(1, 2), knownWidgetIds = known)
+        assertTrue(pending)
+        fun releases(pending: Boolean) = sweepDecisions(
+            candidates = known,
+            strandedWidgetIds = setOf(10),
+            recordProfileKind = { WORK },
+            boundProfileKind = { id -> PERSONAL.takeIf { id == 1 } },
+            workProviderHasReturned = { false },
+            restoreRenumberingPending = pending,
+        ).release
+        assertEquals(emptyList<Int>(), releases(pending))
+
+        // Renumbered, every tracked ID is on the host, and it can be judged.
+        assertFalse(isRestoreRenumberingPending(intArrayOf(1, 2), listOf(1, 2)))
+        // A leaked ID alone, or a widget that brought no binding alone, isn't a restore in progress.
+        assertFalse(isRestoreRenumberingPending(intArrayOf(1, 2, 99), listOf(1, 2)))
+        assertFalse(isRestoreRenumberingPending(intArrayOf(1), listOf(1, 10)))
+        assertEquals(listOf(1), releases(false))
     }
 
     @Test
