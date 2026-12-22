@@ -314,6 +314,12 @@ internal fun String.launcherMatchTier(
     digitSpellings: Set<String> = DigitSpeller.expansions(query),
 ): LauncherMatchTier? {
     if (query.isEmpty()) return LauncherMatchTier.Prefix
+    val name = withoutAccents()
+    val plainQuery = query.withoutAccents()
+    // Strings with no accents come back as themselves, so this recurses once at most.
+    if (name !== this || plainQuery !== query) {
+        return name.launcherMatchTier(plainQuery, digitSpellings.mapTo(LinkedHashSet()) { it.withoutAccents() })
+    }
     if (startsWith(query, ignoreCase = true)) return LauncherMatchTier.Prefix
     if (matchesLauncherQuery(query)) return LauncherMatchTier.Anchored
     if (contains(query, ignoreCase = true)) return LauncherMatchTier.Substring
@@ -448,6 +454,10 @@ private object DigitSpeller {
  */
 internal fun launcherMatchHighlightIndices(name: String, query: String): List<Int> {
     if (query.isEmpty()) return emptyList()
+    val plainName = name.withoutAccents()
+    val plainQuery = query.withoutAccents()
+    // Letter for letter, so the plain name's indices are the name's own.
+    if (plainName !== name || plainQuery !== query) return launcherMatchHighlightIndices(plainName, plainQuery)
     if (name.startsWith(query, ignoreCase = true)) return (0 until query.length).toList()
     name.anchoredMatchIndices(query)?.let { return it }
     val substringStart = name.indexOf(query, ignoreCase = true)
