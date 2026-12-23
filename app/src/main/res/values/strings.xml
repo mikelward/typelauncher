@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Type Launcher</string>
     <string name="app_search_hint">Type an app name%1$s</string>
     <string name="app_search_clear_button_description">Clear search text</string>
@@ -406,6 +406,8 @@
     <string name="settings_licenses_details_dismiss">Done</string>
     <string name="settings_manage_hidden_apps_button">Manage hidden apps</string>
     <string name="settings_hidden_apps_dialog_title">Hidden apps</string>
+    <!-- Shown only while Tellyport (an app that switches VPN and location to a region) is installed. Tellyport is a product name. -->
+    <string name="settings_tellyport_title" tools:ignore="MissingTranslation">Open apps with Tellyport</string>
     <string name="settings_hidden_apps_dialog_empty">No hidden apps. Long-press an app and choose Hide to add one here.</string>
     <string name="settings_hidden_apps_dialog_dismiss">Done</string>
     <string name="settings_hidden_apps_unhide_description">Unhide %1$s</string>
@@ -510,6 +512,7 @@
     <string name="settings_search_keywords_letter_strip">alphabet, A-Z, scroll bar</string>
     <string name="settings_search_keywords_folders">group, categories</string>
     <string name="settings_search_keywords_hidden_apps">hide, unhide</string>
+    <string name="settings_search_keywords_tellyport" tools:ignore="MissingTranslation">VPN, location, country, streaming</string>
     <string name="settings_search_keywords_edit_folders">rename, add folder, delete folder, merge</string>
     <string name="settings_search_keywords_restore_folders">undo, deleted</string>
     <string name="settings_search_keywords_ai_sort">AI, categorize, automatic</string>

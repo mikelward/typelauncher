@@ -49,6 +49,11 @@
          now; it changes nothing where it isn't granted or needed. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+    <!-- Defined by Tellyport, which Android asks the user about. Requested only
+         from the Settings "Open apps with Tellyport" toggle; lets
+         the launcher read which apps Tellyport has a profile for and hand it a
+         tap on one. -->
+    <uses-permission android:name="tv.tellyport.permission.OPEN_APPS" />
 
     <queries>
         <intent>
@@ -73,6 +78,12 @@
             the user has opted in.
         -->
         <package android:name="com.google.android.aicore" />
+        <!--
+            Tellyport, whose presence decides whether Settings offers "Open apps
+            with Tellyport", and whose app list and hand-off
+            activity the setting uses.
+        -->
+        <package android:name="tv.tellyport" />
     </queries>
 
     <application

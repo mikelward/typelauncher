@@ -7952,6 +7952,9 @@ internal fun SettingsScreen(
     // switch) only flips on once the permission is granted.
     onContactSearchEnabledChanged: (Boolean) -> Unit = {},
     onCalendarSearchEnabledChanged: (Boolean) -> Unit = {},
+    // "Open apps with Tellyport": enabling requests
+    // Tellyport's permission first, like the two above.
+    onTellyportEnabledChanged: (Boolean) -> Unit = {},
     onKioskDimWhenIdleChanged: (Boolean) -> Unit = {},
     onKioskBlankAtNightChanged: (Boolean) -> Unit = {},
     onKioskBlankWhenIdleChanged: (Boolean) -> Unit = {},
@@ -8808,6 +8811,27 @@ internal fun SettingsScreen(
                             onCheckedChange = onTelemetryEnabledChanged,
                             modifier = Modifier.testTag(ANALYTICS_SWITCH_TAG),
                         )
+                    }
+                    // Only with Tellyport installed: nothing to turn on otherwise. In Privacy
+                    // because it lets Tellyport see which of these apps you open.
+                    if (state.isTellyportInstalled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.OpenWithTellyport),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.settings_tellyport_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                            }
+                            Switch(
+                                checked = state.isTellyportEnabled,
+                                onCheckedChange = onTellyportEnabledChanged,
+                                modifier = Modifier.testTag(TELLYPORT_SWITCH_TAG),
+                            )
+                        }
                     }
                 }
             }
@@ -10313,6 +10337,7 @@ private fun settingsSearchValue(target: SettingsSearchTarget, state: LauncherUiS
         SettingsSearchTarget.SearchContacts -> onOff(state.isContactSearchEnabled)
         SettingsSearchTarget.CallUsing -> stringResource(state.callMethod.labelRes())
         SettingsSearchTarget.SearchCalendar -> onOff(state.isCalendarSearchEnabled)
+        SettingsSearchTarget.OpenWithTellyport -> onOff(state.isTellyportEnabled)
         SettingsSearchTarget.ShowWallpaper -> onOff(state.isWallpaperShown)
         SettingsSearchTarget.HomeWidgets -> onOff(state.isHomeWidgetsShown)
         SettingsSearchTarget.Kiosk, SettingsSearchTarget.KioskMode -> onOff(state.isKioskMode)

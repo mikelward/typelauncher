@@ -205,6 +205,7 @@ internal fun TypeLauncherApp(
     // (previews, tests).
     onContactSearchEnabledChanged: (Boolean) -> Unit = viewModel::setContactSearchEnabled,
     onCalendarSearchEnabledChanged: (Boolean) -> Unit = viewModel::setCalendarSearchEnabled,
+    onTellyportEnabledChanged: (Boolean) -> Unit = viewModel::setTellyportEnabled,
     // Route through the host too: turning kiosk mode off gives its lock's
     // grant back, and turning the lock on asks for that grant first.
     onKioskModeChanged: (Boolean) -> Unit = viewModel::setKioskMode,
@@ -361,6 +362,7 @@ internal fun TypeLauncherApp(
             onAgendaEnabledChanged = viewModel::setAgendaEnabled,
             onContactSearchEnabledChanged = onContactSearchEnabledChanged,
             onCalendarSearchEnabledChanged = onCalendarSearchEnabledChanged,
+            onTellyportEnabledChanged = onTellyportEnabledChanged,
             onKioskDimWhenIdleChanged = onKioskDimWhenIdleChanged,
             onKioskBlankAtNightChanged = onKioskBlankAtNightChanged,
             onKioskBlankWhenIdleChanged = onKioskBlankWhenIdleChanged,
@@ -495,6 +497,7 @@ internal fun TypeLauncherApp(
     onAgendaEnabledChanged: (Boolean) -> Unit = {},
     onContactSearchEnabledChanged: (Boolean) -> Unit = {},
     onCalendarSearchEnabledChanged: (Boolean) -> Unit = {},
+    onTellyportEnabledChanged: (Boolean) -> Unit = {},
     onKioskDimWhenIdleChanged: (Boolean) -> Unit = {},
     onKioskBlankAtNightChanged: (Boolean) -> Unit = {},
     onKioskBlankWhenIdleChanged: (Boolean) -> Unit = {},
@@ -995,6 +998,7 @@ internal fun TypeLauncherApp(
                         onAgendaEnabledChanged = onAgendaEnabledChanged,
                         onContactSearchEnabledChanged = onContactSearchEnabledChanged,
                         onCalendarSearchEnabledChanged = onCalendarSearchEnabledChanged,
+                        onTellyportEnabledChanged = onTellyportEnabledChanged,
                         onKioskDimWhenIdleChanged = onKioskDimWhenIdleChanged,
                         onKioskBlankAtNightChanged = onKioskBlankAtNightChanged,
                         onKioskBlankWhenIdleChanged = onKioskBlankWhenIdleChanged,

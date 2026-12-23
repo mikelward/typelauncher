@@ -344,6 +344,12 @@ internal enum class SettingsSearchTarget(
         SettingsSection.Privacy,
         keywordsRes = R.string.settings_search_keywords_analytics,
     ),
+    OpenWithTellyport(
+        R.string.settings_tellyport_title,
+        SettingsSection.Privacy,
+        keywordsRes = R.string.settings_search_keywords_tellyport,
+        isVisible = { it.isTellyportInstalled },
+    ),
     // The overflow menu's items: a result does what the item does.
     About(
         R.string.settings_about_action,
