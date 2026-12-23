@@ -371,6 +371,7 @@ internal fun bugReportSettingRows(
         add("Kiosk light wake level" to "${settings.kioskLightWakeLux.roundToInt()} lux")
         add("Contact search enabled" to settings.isContactSearchEnabled.toString())
         add("Calendar search enabled" to settings.isCalendarSearchEnabled.toString())
+        add("Open with Tellyport" to settings.isTellyportEnabled.toString())
         add("Call method" to settings.callMethod.name)
         add("Theme" to settings.themeMode.name)
         add("Icon shape" to settings.iconShape.name)

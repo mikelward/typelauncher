@@ -29,7 +29,7 @@ import org.robolectric.annotation.GraphicsMode
  * is left. `SettingsScrollChevronTest` covers which chevron shows when and
  * what a tap does; these are its pixels. Also the page after a quick-nav chip
  * jump, and the Folders and Kiosk mode pages it opens (`SettingsSectionsTest`
- * covers how they behave).
+ * covers how they behave), and the Tellyport row shown with Tellyport installed.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h914dp-420dpi")
@@ -106,6 +106,18 @@ class SettingsScrollChevronScreenshotTest {
         composeRule.waitForIdle()
 
         capture("compose_settings_app_list_preview_folders_robolectric.png")
+    }
+
+    @Test
+    fun settings_openWithTellyport() {
+        showSettings(LauncherUiState(isTellyportInstalled = true, isTellyportEnabled = true))
+        // The end of the page, where Privacy is, clear of the bottom chevron.
+        composeRule.onNodeWithTag(SETTINGS_SCREEN_TAG)
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(TELLYPORT_SWITCH_TAG).assertExists()
+
+        capture("compose_settings_tellyport_robolectric.png")
     }
 
     @Test

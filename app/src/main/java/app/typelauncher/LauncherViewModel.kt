@@ -116,6 +116,9 @@ internal class LauncherViewModel(
     // The shipped catalog of Play categories. Injectable so tests supply their
     // own; read on the IO dispatcher once, at start.
     private val playCatalog: suspend () -> Map<String, String> = { readPlayCatalog(app) },
+    // Tellyport: which apps it has a profile for, and the hand-off. Injectable
+    // because Robolectric has no Tellyport to read from or start.
+    private val tellyportSource: TellyportSource = AndroidTellyportSource(app),
 ) : ViewModel() {
     private val dockedAppStore = DockedAppStore(app)
     private val workDockedAppStore = DockedAppStore(app, DockedAppStore.WORK_PREFERENCES_NAME)
@@ -296,6 +299,9 @@ internal class LauncherViewModel(
     private val appShortcutCache = AppShortcutCache(viewModelScope, ioDispatcher) { user, packageName ->
         launcherAppsService?.let { service -> queryAppShortcuts(service, user, packageName) }.orEmpty()
     }
+    // Settings → "Open apps with Tellyport": the apps it has a
+    // profile for, loaded off the main thread so a tap decides from memory.
+    private val tellyportApps = TellyportMappedApps(viewModelScope, ioDispatcher, tellyportSource)
     private val appShortcutIconLoader = AppShortcutIconLoader(ioDispatcher) { shortcut ->
         launcherAppsService?.getShortcutIconDrawable(shortcut, app.resources.displayMetrics.densityDpi)
     }
@@ -573,6 +579,7 @@ internal class LauncherViewModel(
             isTelemetryConsentPending = TELEMETRY_REQUIRES_CONSENT &&
                 !dockSettingsStore.isTelemetryChoiceAnswered,
             isCalendarSearchEnabled = dockSettingsStore.isCalendarSearchEnabled,
+            isTellyportEnabled = dockSettingsStore.isTellyportEnabled,
             // Unsettled from the start whenever a content source is enabled: the
             // index load doesn't begin until home-ready (which can wait ~1.5s for
             // the IME), so the no-match store action must stay hidden until that
@@ -737,6 +744,7 @@ internal class LauncherViewModel(
         // toggle persisted on without its permission; coerce before anything
         // can render or load from the stale flag.
         coerceContentSearchSettingsToPermissions()
+        refreshTellyport("start")
         // Seed the loader's mirror of the icon theme setting before any load
         // can run (loads start from composition, after this constructor), so
         // the very first rasterize pass already honors the persisted setting.
@@ -1702,6 +1710,7 @@ internal class LauncherViewModel(
         // launches on a scope that is already canceled by then, so it is a
         // no-op rather than a leak.
         debugFileSink?.removeCrashListener(crashListener)
+        tellyportApps.close()
         super.onCleared()
     }
 
@@ -2355,6 +2364,9 @@ internal class LauncherViewModel(
         // Contacts or Calendar app while the launcher was backgrounded show up
         // in the next typed search. No-op unless a source is enabled.
         refreshContentSearchIndices(reason = "resume")
+        // Tellyport may have been installed or removed, or its profiles
+        // changed, while the launcher was away.
+        refreshTellyport("resume")
     }
 
     /**
@@ -3442,12 +3454,16 @@ internal class LauncherViewModel(
         // A pinned shortcut's publisher stays out of the log: which pages the
         // user keeps, and from which browser, is theirs.
         val loggedPackage = if (app.isShortcut) "(shortcut)" else app.packageName
+        // Decided from the list in memory: asking Tellyport here would be IPC
+        // on the main thread.
+        val viaTellyport = Tellyport.opensThrough(app, _uiState.value.isTellyportEnabled, tellyportApps.packages)
         LauncherDebugLog.event(
-            "launchApp package=%s component=%s work=%s launcherApps=%s",
+            "launchApp package=%s component=%s work=%s launcherApps=%s tellyport=%s",
             loggedPackage,
             component?.flattenToShortString().takeUnless { app.isShortcut },
             app.isWorkApp,
             app.launchWithLauncherApps,
+            viaTellyport,
         )
         val shortcutId = app.shortcutId
         val launcherApps = launcherAppsService
@@ -3470,7 +3486,9 @@ internal class LauncherViewModel(
                         LauncherDebugLog.event("launchApp workProfile=%s", state.logValue)
                     }
                 }
-                if (shortcutId != null) {
+                if (viaTellyport && openThroughTellyport(app.packageName)) {
+                    // Tellyport opens the app once it has switched.
+                } else if (shortcutId != null) {
                     launcherApps?.startShortcut(app.packageName, shortcutId, null, null, app.user)
                 } else if (app.launchWithLauncherApps && component != null) {
                     launcherApps?.startMainActivity(component, app.user, null, null)
@@ -6170,6 +6188,52 @@ internal class LauncherViewModel(
     }
 
     /**
+     * Settings → "Open apps with Tellyport". Only called with
+     * true once Tellyport's permission is granted (the toggle requests it).
+     */
+    fun setTellyportEnabled(isEnabled: Boolean) {
+        dockSettingsStore.isTellyportEnabled = isEnabled
+        _uiState.update { it.copy(isTellyportEnabled = isEnabled) }
+        logState("setTellyportEnabled=%s", isEnabled)
+        if (isEnabled) tellyportApps.refresh("enabled") else tellyportApps.stop()
+    }
+
+    /**
+     * Whether Tellyport is installed (a package lookup, off the main thread),
+     * which decides whether Settings shows its row, then a reload of the apps
+     * it has a profile for while the setting is on.
+     */
+    private fun refreshTellyport(reason: String) {
+        viewModelScope.launch {
+            val installed = withContext(ioDispatcher) { tellyportSource.isInstalled() }
+            if (installed != _uiState.value.isTellyportInstalled) {
+                LauncherDebugLog.event("tellyport installed=%s", installed)
+                _uiState.update { it.copy(isTellyportInstalled = installed) }
+            }
+            if (_uiState.value.isTellyportEnabled) tellyportApps.refresh(reason)
+        }
+    }
+
+    /**
+     * Hands [packageName] to Tellyport, which switches to its region and opens
+     * it. False, logged, when Tellyport can't take it (uninstalled, or its
+     * permission revoked since the list loaded), so the caller opens the app
+     * directly instead.
+     */
+    @WorkerThread
+    private fun openThroughTellyport(packageName: String): Boolean = try {
+        tellyportSource.openApp(packageName)
+        LauncherDebugLog.event("launchApp opened through tellyport")
+        true
+    } catch (exception: ActivityNotFoundException) {
+        LauncherDebugLog.failure(exception, "launchApp tellyport not found, opening directly")
+        false
+    } catch (exception: SecurityException) {
+        LauncherDebugLog.failure(exception, "launchApp tellyport refused, opening directly")
+        false
+    }
+
+    /**
      * Turns a persisted content-search toggle back off when its runtime
      * permission is gone. Android's permission auto-reset (and a backup
      * restore onto a fresh install) can leave `contact_search_enabled` /
@@ -6189,6 +6253,11 @@ internal class LauncherViewModel(
         if (dockSettingsStore.isCalendarSearchEnabled && !hasCalendarPermission()) {
             LauncherDebugLog.event("calendar search disabled: permission not granted")
             setCalendarSearchEnabled(false)
+        }
+        if (dockSettingsStore.isTellyportEnabled && !hasTellyportPermission(app)) {
+            // Also how uninstalling Tellyport reads: its permission goes with it.
+            LauncherDebugLog.event("tellyport disabled: permission not granted")
+            setTellyportEnabled(false)
         }
         if (dockSettingsStore.isKioskDimWhenIdle && !hasCameraPermission()) {
             LauncherDebugLog.event("kiosk dim when idle disabled: permission not granted")

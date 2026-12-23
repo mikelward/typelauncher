@@ -59,11 +59,12 @@ class ManifestUnitTest {
         // activities (so the home-resolution diagnostic can see the full
         // candidate list rather than a visibility-filtered one, which would
         // make another launcher indistinguishable from the system chooser).
-        assertEquals(listOf("intent", "intent", "package"), queries.map { it.nodeName })
-        // One queried package: AICore, so Settings can offer AI sorting
-        // without calling ML Kit before the user opts in.
+        assertEquals(listOf("intent", "intent", "package", "package"), queries.map { it.nodeName })
+        // Two queried packages: AICore, so Settings can offer AI sorting
+        // without calling ML Kit before the user opts in, and Tellyport, so it
+        // can offer "Open apps with Tellyport" and reach Tellyport's app list.
         assertEquals(
-            listOf("com.google.android.aicore"),
+            listOf("com.google.android.aicore", "tv.tellyport"),
             queries.filter { it.nodeName == "package" }.map { it.attributes.getNamedItem("android:name").nodeValue },
         )
         assertEquals(
@@ -80,6 +81,7 @@ class ManifestUnitTest {
             },
         )
         assertTrue(names.contains("android.permission.READ_CALENDAR"))
+        assertTrue(names.contains("tv.tellyport.permission.OPEN_APPS"))
     }
 
     @Test

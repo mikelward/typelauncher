@@ -225,6 +225,13 @@ class MainActivity : ComponentActivity() {
             LauncherDebugLog.event("requestCalendarSearchPermission result granted=%s", granted)
             if (granted) viewModel.setCalendarSearchEnabled(true)
         }
+    // Settings "Open apps with Tellyport": like the toggles
+    // above, it only persists once Tellyport's permission is granted.
+    private val requestTellyportPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            LauncherDebugLog.event("requestTellyportPermission result granted=%s", granted)
+            if (granted) viewModel.setTellyportEnabled(true)
+        }
     // The first Call on a contact's quick-action card requests CALL_PHONE; the
     // ViewModel parked the number and resumes it on the result (placing the
     // call when granted, opening the dialer when refused).
@@ -707,6 +714,13 @@ class MainActivity : ComponentActivity() {
                                 requestCalendarSearchPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
                             } else {
                                 viewModel.setCalendarSearchEnabled(enabled)
+                            }
+                        },
+                        onTellyportEnabledChanged = { enabled ->
+                            if (enabled && !hasPermission(Tellyport.PERMISSION)) {
+                                requestTellyportPermissionLauncher.launch(Tellyport.PERMISSION)
+                            } else {
+                                viewModel.setTellyportEnabled(enabled)
                             }
                         },
                         onRequestDefaultLauncher = ::requestDefaultLauncher,

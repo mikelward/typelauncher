@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 2026-11-21_
+_Last updated: 2026-12-23_
 
 Type Launcher is an Android home screen launcher. This policy describes what
 the app does and does not do with your data.
@@ -103,6 +103,13 @@ transmitted off your device by the app.
   or kiosk mode off. Kiosk mode uses it only to lock the device whenever its
   display shows and when the screen goes off. It lets the app do nothing else:
   it can't read your PIN, change it, or erase anything.
+- **Open apps with Tellyport** (`tv.tellyport.permission.OPEN_APPS`, defined
+  by the Tellyport app): requested only if Tellyport is installed and you turn
+  on "Open apps with Tellyport" in Settings. With it, Type Launcher reads from
+  Tellyport which of your apps have a Tellyport profile, and when you open one
+  of those apps, tells Tellyport which app you opened so it can switch to that
+  app's region first. Both happen between the two apps on your device: nothing
+  is sent off the device, and the list is kept only in memory.
 - **Turn the screen on** (`WAKE_LOCK`, `TURN_SCREEN_ON`): used for a couple of
   seconds after "Lock screen automatically" locks the device, since locking
   turns the screen off, to turn it straight back on to the kiosk display.

@@ -1013,6 +1013,11 @@ internal data class LauncherUiState(
     // source. They gate the content sections below.
     val isContactSearchEnabled: Boolean = false,
     val isCalendarSearchEnabled: Boolean = false,
+    // Settings → "Open apps with Tellyport". The row shows only
+    // while Tellyport is installed; the switch reads on only while the stored
+    // flag is on and Tellyport's permission is granted (the toggle requests it).
+    val isTellyportInstalled: Boolean = false,
+    val isTellyportEnabled: Boolean = false,
     // Settings → "Analytics". Drives the Settings switch and, through the
     // ViewModel, whether Crashlytics and Performance Monitoring collect at all.
     //
