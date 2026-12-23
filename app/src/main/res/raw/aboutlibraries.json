@@ -938,10 +938,10 @@
         },
         {
             "uniqueId": "androidx.core:core",
-            "artifactVersion": "1.19.1",
+            "artifactVersion": "1.20.0",
             "name": "Core",
             "description": "Provides backward-compatible implementations of Android platform APIs and features.",
-            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.19.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.20.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -988,10 +988,10 @@
         },
         {
             "uniqueId": "androidx.core:core-ktx",
-            "artifactVersion": "1.19.1",
+            "artifactVersion": "1.20.0",
             "name": "Core Kotlin Extensions",
             "description": "Kotlin extensions for 'core' artifact",
-            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.19.1",
+            "website": "https://developer.android.com/jetpack/androidx/releases/core#1.20.0",
             "developers": [
                 {
                     "name": "The Android Open Source Project"
@@ -3203,7 +3203,7 @@
         },
         {
             "uniqueId": "com.mikelward.androidlog:logging-android",
-            "artifactVersion": "5.1.114",
+            "artifactVersion": "5.2.119",
             "name": "androidlog logging-android",
             "description": "The Android sinks and bug-report transport for androidlog.",
             "website": "https://github.com/mikelward/androidlog",
@@ -3221,7 +3221,7 @@
         },
         {
             "uniqueId": "com.mikelward.androidlog:logging-core",
-            "artifactVersion": "5.1.114",
+            "artifactVersion": "5.2.119",
             "name": "androidlog logging-core",
             "description": "The privacy floor and ring buffer, testable without Android.",
             "website": "https://github.com/mikelward/androidlog",
