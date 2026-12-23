@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import android.net.Uri
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowInsets
@@ -32,6 +33,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import androidx.core.content.getSystemService
@@ -93,6 +96,12 @@ private const val CONFIGURE_WIDGET_REQUEST_CODE = 43
 // mistaken for an orphan by the startup sweep, and so the configure-result
 // fallback can still recover the ID when the result intent omits the extra.
 private const val KEY_PENDING_WIDGET_ID = "app.typelauncher.PENDING_WIDGET_ID"
+private const val PERMISSION_ASKS_PREFERENCES = "permission_asks"
+private const val KEY_PERMISSION_WAITING = "app.typelauncher.PERMISSION_WAITING"
+private const val KEY_PERMISSION_WAITING_SWITCH = "app.typelauncher.PERMISSION_WAITING_SWITCH"
+
+/** The switches [PermissionAsker] can turn on once their permission is granted. */
+private enum class PermissionSwitch { AGENDA, CONTACT_SEARCH, KIOSK_DIM, CALENDAR_SEARCH, TELLYPORT }
 // Carries "waiting on the lock grant screen" across recreation; see askingForKioskLock.
 private const val KEY_ASKING_FOR_KIOSK_LOCK = "app.typelauncher.ASKING_FOR_KIOSK_LOCK"
 // Persists the stranded widget ID a restore-placeholder tap is re-binding, so
@@ -203,34 +212,56 @@ class MainActivity : ComponentActivity() {
     private val requestDefaultLauncherLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     private val requestCalendarPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            LauncherDebugLog.event("requestCalendarPermission result granted=%s", it)
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            LauncherDebugLog.event("requestCalendarPermission result granted=%s", granted)
             viewModel.refreshAgenda()
-        }
+                    }
     // Settings "Search contacts" / "Search calendar events": the toggle only
     // persists once its permission is granted, so a denial simply leaves the
     // switch off — no revert bookkeeping.
+    // Once Android stops showing a permission's prompt, the switches below
+    // open the app's settings instead of doing nothing.
+    private val permissionAsker = PermissionAsker(
+        openAppSettings = ::openPermissionSettings,
+        remember = { permission ->
+            // apply() writes on a background thread.
+            permissionAsksPreferences?.edit()?.putBoolean(permission, true)?.apply()
+        },
+        turnOn = { key ->
+            when (PermissionSwitch.entries.find { it.name == key }) {
+                PermissionSwitch.AGENDA -> viewModel.refreshAgenda()
+                PermissionSwitch.CONTACT_SEARCH -> viewModel.setContactSearchEnabled(true)
+                PermissionSwitch.KIOSK_DIM -> viewModel.setKioskDimWhenIdle(true)
+                PermissionSwitch.CALENDAR_SEARCH -> viewModel.setCalendarSearchEnabled(true)
+                PermissionSwitch.TELLYPORT -> viewModel.setTellyportEnabled(true)
+                null -> LauncherDebugLog.event("permission granted for an unknown switch")
+            }
+        },
+    )
+    // Which permissions Type Launcher has asked for, for [permissionAsker];
+    // opened off the main thread in onCreate.
+    private var permissionAsksPreferences: SharedPreferences? = null
     private val requestContactSearchPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             LauncherDebugLog.event("requestContactSearchPermission result granted=%s", granted)
-            if (granted) viewModel.setContactSearchEnabled(true)
+            permissionAsker.onResult(PermissionSwitch.CONTACT_SEARCH.name, granted)
         }
     private val requestKioskCameraPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             LauncherDebugLog.event("requestKioskCameraPermission result granted=%s", granted)
-            if (granted) viewModel.setKioskDimWhenIdle(true)
+            permissionAsker.onResult(PermissionSwitch.KIOSK_DIM.name, granted)
         }
     private val requestCalendarSearchPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             LauncherDebugLog.event("requestCalendarSearchPermission result granted=%s", granted)
-            if (granted) viewModel.setCalendarSearchEnabled(true)
+            permissionAsker.onResult(PermissionSwitch.CALENDAR_SEARCH.name, granted)
         }
     // Settings "Open apps with Tellyport": like the toggles
     // above, it only persists once Tellyport's permission is granted.
     private val requestTellyportPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             LauncherDebugLog.event("requestTellyportPermission result granted=%s", granted)
-            if (granted) viewModel.setTellyportEnabled(true)
+            permissionAsker.onResult(PermissionSwitch.TELLYPORT.name, granted)
         }
     // The first Call on a contact's quick-action card requests CALL_PHONE; the
     // ViewModel parked the number and resumes it on the result (placing the
@@ -513,6 +544,12 @@ class MainActivity : ComponentActivity() {
         LauncherDebugLog.activityCallback(this, "MainActivity.onCreate beforeSuper")
         LauncherDebugLog.event("onCreate savedInstanceState=%s", savedInstanceState.debugSummary())
         androidTrace("launcher.super_onCreate") { super.onCreate(savedInstanceState) }
+        loadPermissionAsks()
+        val waitingPermission = savedInstanceState?.getString(KEY_PERMISSION_WAITING)
+        val waitingSwitch = savedInstanceState?.getString(KEY_PERMISSION_WAITING_SWITCH)
+        if (waitingPermission != null && waitingSwitch != null) {
+            permissionAsker.restoreWaiting(waitingPermission, waitingSwitch)
+        }
         enableEdgeToEdge()
         LauncherDebugLog.event("onCreate afterSuper window=%s", window.debugSummary())
         // The chooser's own start is the one this instance may exist because of,
@@ -691,11 +728,11 @@ class MainActivity : ComponentActivity() {
                         onRemoveWidget = ::removeWidget,
                         onRestoreWidget = ::onRestoreWidget,
                         onRequestCalendarPermission = {
-                            requestCalendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                            askFor(Manifest.permission.READ_CALENDAR, PermissionSwitch.AGENDA, requestCalendarPermissionLauncher)
                         },
                         onContactSearchEnabledChanged = { enabled ->
                             if (enabled && !hasPermission(Manifest.permission.READ_CONTACTS)) {
-                                requestContactSearchPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                askFor(Manifest.permission.READ_CONTACTS, PermissionSwitch.CONTACT_SEARCH, requestContactSearchPermissionLauncher)
                             } else {
                                 viewModel.setContactSearchEnabled(enabled)
                             }
@@ -704,21 +741,21 @@ class MainActivity : ComponentActivity() {
                         onKioskLockChanged = ::onKioskLockChanged,
                         onKioskDimWhenIdleChanged = { enabled ->
                             if (enabled && !hasPermission(Manifest.permission.CAMERA)) {
-                                requestKioskCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                askFor(Manifest.permission.CAMERA, PermissionSwitch.KIOSK_DIM, requestKioskCameraPermissionLauncher)
                             } else {
                                 viewModel.setKioskDimWhenIdle(enabled)
                             }
                         },
                         onCalendarSearchEnabledChanged = { enabled ->
                             if (enabled && !hasPermission(Manifest.permission.READ_CALENDAR)) {
-                                requestCalendarSearchPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                                askFor(Manifest.permission.READ_CALENDAR, PermissionSwitch.CALENDAR_SEARCH, requestCalendarSearchPermissionLauncher)
                             } else {
                                 viewModel.setCalendarSearchEnabled(enabled)
                             }
                         },
                         onTellyportEnabledChanged = { enabled ->
                             if (enabled && !hasPermission(Tellyport.PERMISSION)) {
-                                requestTellyportPermissionLauncher.launch(Tellyport.PERMISSION)
+                                askFor(Tellyport.PERMISSION, PermissionSwitch.TELLYPORT, requestTellyportPermissionLauncher)
                             } else {
                                 viewModel.setTellyportEnabled(enabled)
                             }
@@ -815,6 +852,7 @@ class MainActivity : ComponentActivity() {
         viewModel.closeSecondaryTrayOnResume()
         viewModel.setLauncherForeground(true)
         viewModel.refreshPermissionDrivenUi()
+        checkReturnFromPermissionSettings()
         // The lock's grant can be removed in Android's settings, and added
         // there too; the switch stays the one source of truth, turning off
         // rather than read on while nothing locks, and a grant it doesn't want
@@ -953,6 +991,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         LauncherDebugLog.activityCallback(this, "MainActivity.onPause")
+        permissionAsker.onPause()
         if (::appWidgetHost.isInitialized) appWidgetHost.onLauncherPaused()
         LauncherTelemetry.setCustomKey(TelemetryKey.FOREGROUND, false.toString())
         // AICore runs a model only for the top app, so AI sorting stops here.
@@ -2049,6 +2088,12 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(KEY_PENDING_WIDGET_FOR_HOME, viewModel.isPendingWidgetForHome)
         outState.putInt(KEY_PENDING_WIDGET_SPAN, viewModel.pendingWidgetDefaultSpan ?: 0)
         outState.putBoolean(KEY_ASKING_FOR_KIOSK_LOCK, askingForKioskLock)
+        // A switch waiting on a grant in Android's settings, which can outlast
+        // this activity (a rotation, or the process reclaimed meanwhile).
+        permissionAsker.waitingState?.let { (permission, switch) ->
+            outState.putString(KEY_PERMISSION_WAITING, permission)
+            outState.putString(KEY_PERMISSION_WAITING_SWITCH, switch)
+        }
         super.onSaveInstanceState(outState)
         LauncherDebugLog.event("MainActivity.onSaveInstanceState afterSuper outState=%s", outState.debugSummary())
     }
@@ -2510,6 +2555,48 @@ class MainActivity : ComponentActivity() {
 
     private fun expandNotificationShade() {
         NotificationShade.expand(this)
+    }
+
+    private fun askFor(permission: String, switch: PermissionSwitch, launcher: ActivityResultLauncher<String>) {
+        lifecycleScope.launch {
+            // Both are Binder calls to the permission service.
+            val (granted, rationale) = withContext(ioDispatcher) {
+                hasPermission(permission) to shouldShowRequestPermissionRationale(permission)
+            }
+            permissionAsker.ask(permission, switch.name, granted, rationale) { launcher.launch(permission) }
+        }
+    }
+
+    private fun checkReturnFromPermissionSettings() {
+        val (permission, switch) = permissionAsker.takeReturnFromSettings() ?: return
+        lifecycleScope.launch {
+            val granted = withContext(ioDispatcher) { hasPermission(permission) }
+            LauncherDebugLog.event("back from app settings granted=%s", granted)
+            permissionAsker.onResult(switch, granted)
+        }
+    }
+
+    private fun loadPermissionAsks() {
+        lifecycleScope.launch {
+            val (preferences, asked) = withContext(ioDispatcher) {
+                val preferences = getSharedPreferences(PERMISSION_ASKS_PREFERENCES, MODE_PRIVATE)
+                preferences to preferences.all.keys.toSet()
+            }
+            permissionAsksPreferences = preferences
+            permissionAsker.load(asked)
+        }
+    }
+
+    /** Type Launcher's page in Android's settings, where a denied permission can still be allowed. */
+    private fun openPermissionSettings() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        try {
+            startActivity(intent)
+            Toast.makeText(this, R.string.permission_allow_in_settings, Toast.LENGTH_LONG).show()
+        } catch (exception: ActivityNotFoundException) {
+            // Some builds have no app info page; the switch stays off, as before.
+            LauncherDebugLog.failure(exception, "app settings page missing")
+        }
     }
 
     private fun hasPermission(permission: String): Boolean =
