@@ -15,6 +15,11 @@ internal const val TELEMETRY_CONSENT_DENY_TAG = "telemetry_consent_deny"
 internal const val TELEMETRY_CONSENT_BADGE_TAG = "telemetry_consent_badge"
 internal const val CRASH_BANNER_SHARE_TAG = "crash_banner_share"
 internal const val CRASH_BANNER_DISMISS_TAG = "crash_banner_dismiss"
+
+/** Settings' card offering "Open apps with Tellyport", and its two buttons. */
+internal const val TELLYPORT_CARD_TAG = "tellyport_card"
+internal const val TELLYPORT_CARD_TURN_ON_TAG = "tellyport_card_turn_on"
+internal const val TELLYPORT_CARD_DISMISS_TAG = "tellyport_card_dismiss"
 internal const val CRASH_PENDING_BADGE_TAG = "crash_pending_badge"
 internal const val WIDGETS_SCREEN_TAG = "widgets_screen"
 internal const val AGENDA_SCREEN_TAG = "agenda_screen"

@@ -896,6 +896,18 @@ internal class DockSettingsStore(context: Context) {
         }
 
     /**
+     * Whether the user chose "Not now" on Settings' card offering "Open apps
+     * with Tellyport". The card never comes back; the setting stays in Settings.
+     */
+    var isTellyportCardDismissed: Boolean
+        get() = sharedPreferences.getBoolean(KEY_TELLYPORT_CARD_DISMISSED, false)
+        set(value) {
+            sharedPreferences.edit()
+                .putBoolean(KEY_TELLYPORT_CARD_DISMISSED, value)
+                .apply()
+        }
+
+    /**
      * Settings → "Theme" mode. Defaults to [ThemeMode.System] so the launcher
      * follows the device's night-mode configuration; users can pin to
      * [ThemeMode.Light] or [ThemeMode.Dark] to override the system.
@@ -1111,6 +1123,7 @@ internal class DockSettingsStore(context: Context) {
         const val KEY_CONTACT_SEARCH_ENABLED = "contact_search_enabled"
         const val KEY_CALENDAR_SEARCH_ENABLED = "calendar_search_enabled"
         const val KEY_TELLYPORT_ENABLED = "tellyport_enabled"
+        const val KEY_TELLYPORT_CARD_DISMISSED = "tellyport_card_dismissed"
         // Legacy "use_default_dialer" may remain on disk after upgrade but is
         // no longer read: a contact's Call action always places the call, and
         // KEY_CALL_METHOD now decides how. Deliberately not migrated — the old

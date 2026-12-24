@@ -146,6 +146,31 @@ class LauncherViewModelTellyportTest {
         assertTrue(source.opened.isEmpty())
     }
 
+    @Test
+    fun settingsOffersTheSettingWhileTellyportIsInstalledAndItIsOff() {
+        source.installed = false
+        assertFalse(isTellyportCardVisible(newViewModel().uiState.value))
+
+        source.installed = true
+        assertTrue(isTellyportCardVisible(newViewModel().uiState.value))
+    }
+
+    @Test
+    fun theOfferGoesOnceTheSettingIsOn() {
+        val viewModel = enabledViewModel()
+
+        assertFalse(isTellyportCardVisible(viewModel.uiState.value))
+    }
+
+    @Test
+    fun notNowHidesTheOfferForGood() {
+        newViewModel().dismissTellyportCard()
+
+        val reopened = newViewModel()
+        assertFalse(isTellyportCardVisible(reopened.uiState.value))
+        assertFalse("The setting itself stays off", reopened.uiState.value.isTellyportEnabled)
+    }
+
     private fun enabledViewModel(workPackages: Set<String> = emptySet()): LauncherViewModel {
         seedApps()
         shadowOf(context).grantPermissions(Tellyport.PERMISSION)
