@@ -408,6 +408,11 @@
     <string name="settings_hidden_apps_dialog_title">Hidden apps</string>
     <!-- Shown only while Tellyport (an app that switches VPN and location to a region) is installed. Tellyport is a product name. -->
     <string name="settings_tellyport_title" tools:ignore="MissingTranslation">Open apps with Tellyport</string>
+    <!-- Card at the top of Settings while Tellyport is installed and "Open apps with Tellyport" is off. Tellyport is a product name. -->
+    <string name="tellyport_card_title" tools:ignore="MissingTranslation">Open apps with Tellyport?</string>
+    <string name="tellyport_card_body" tools:ignore="MissingTranslation">Tellyport switches your VPN and location to an app\'s region before opening it.</string>
+    <string name="tellyport_card_turn_on" tools:ignore="MissingTranslation">Turn on</string>
+    <string name="tellyport_card_dismiss" tools:ignore="MissingTranslation">Not now</string>
     <!-- Toast over Type Launcher's page in Android's settings, opened when a Settings switch needs a permission Android no longer prompts for. -->
     <string name="permission_allow_in_settings" tools:ignore="MissingTranslation">Turn it on under Permissions</string>
     <string name="settings_hidden_apps_dialog_empty">No hidden apps. Long-press an app and choose Hide to add one here.</string>

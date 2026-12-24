@@ -408,6 +408,7 @@ internal fun TypeLauncherApp(
             onOpenAgendaEvent = viewModel::openAgendaEvent,
             onSwipeDown = onSwipeDown,
             onDismissCrashBanner = viewModel::dismissCrashBanner,
+            onDismissTellyportCard = viewModel::dismissTellyportCard,
             settingsPlace = viewModel.settingsPlace,
             onCrashReportShared = viewModel::refreshCrashBanner,
             searchPlaceholderSuffix = searchPlaceholderSuffix,
@@ -543,6 +544,7 @@ internal fun TypeLauncherApp(
     onOpenAgendaEvent: (AgendaEvent) -> Unit,
     onSwipeDown: () -> Unit = {},
     onDismissCrashBanner: () -> Unit = {},
+    onDismissTellyportCard: () -> Unit = {},
     settingsPlace: SettingsPlace = remember { SettingsPlace() },
     onCrashReportShared: () -> Unit = {},
     searchPlaceholderSuffix: String = BuildConfig.SEARCH_PLACEHOLDER_SUFFIX,
@@ -1018,6 +1020,7 @@ internal fun TypeLauncherApp(
                         showCrashBanner = state.isCrashBannerVisible,
                         onShareCrash = startCrashReport,
                         onDismissCrash = onDismissCrashBanner,
+                        onDismissTellyportCard = onDismissTellyportCard,
                         settingsPlace = settingsPlace,
                     )
                 } else if (state.isKioskActive && !LocalPageOnTop.current) {

@@ -580,6 +580,7 @@ internal class LauncherViewModel(
                 !dockSettingsStore.isTelemetryChoiceAnswered,
             isCalendarSearchEnabled = dockSettingsStore.isCalendarSearchEnabled,
             isTellyportEnabled = dockSettingsStore.isTellyportEnabled,
+            isTellyportCardDismissed = dockSettingsStore.isTellyportCardDismissed,
             // Unsettled from the start whenever a content source is enabled: the
             // index load doesn't begin until home-ready (which can wait ~1.5s for
             // the IME), so the no-match store action must stay hidden until that
@@ -6196,6 +6197,14 @@ internal class LauncherViewModel(
         _uiState.update { it.copy(isTellyportEnabled = isEnabled) }
         logState("setTellyportEnabled=%s", isEnabled)
         if (isEnabled) tellyportApps.refresh("enabled") else tellyportApps.stop()
+    }
+
+    /** "Not now" on Settings' card offering "Open apps with Tellyport": it doesn't come back. */
+    fun dismissTellyportCard() {
+        if (_uiState.value.isTellyportCardDismissed) return
+        dockSettingsStore.isTellyportCardDismissed = true
+        _uiState.update { it.copy(isTellyportCardDismissed = true) }
+        logState("dismissTellyportCard")
     }
 
     /**

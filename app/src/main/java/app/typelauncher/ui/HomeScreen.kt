@@ -7974,6 +7974,7 @@ internal fun SettingsScreen(
     showCrashBanner: Boolean = false,
     onShareCrash: () -> Unit = {},
     onDismissCrash: () -> Unit = {},
+    onDismissTellyportCard: () -> Unit = {},
     settingsPlace: SettingsPlace = remember { SettingsPlace() },
 ) {
     // Settings → About → Licenses replaces this page rather than stacking over
@@ -8292,7 +8293,8 @@ internal fun SettingsScreen(
         // and a few results (the keyboard may have taken the rest), scrolling
         // on its own if there is ever more.
         val hasBanners = showCrashBanner || state.isTelemetryConsentPending ||
-            !state.isDefaultLauncher || settingsHasBuildBanner(state.playUpdate, buildSourceInfo)
+            !state.isDefaultLauncher || settingsHasBuildBanner(state.playUpdate, buildSourceInfo) ||
+            isTellyportCardVisible(state)
         if (hasBanners) {
         Column(
             modifier = Modifier
@@ -8343,6 +8345,14 @@ internal fun SettingsScreen(
                 onCompletePlayUpdate = onCompletePlayUpdate,
                 onDismissPlayUpdate = onDismissPlayUpdate,
             )
+            // An offer, not a problem: below everything that needs an answer.
+            if (isTellyportCardVisible(state)) {
+                TellyportCard(
+                    onTurnOn = { onTellyportEnabledChanged(true) },
+                    onDismiss = onDismissTellyportCard,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             // The one thing on the page a new user should do first. Gone
             // once done.
             if (!state.isDefaultLauncher) {

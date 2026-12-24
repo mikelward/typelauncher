@@ -112,6 +112,49 @@ class CrashBannerScreenshotTest {
         capture("compose_crash_banner_settings_placement_robolectric.png", heightPx = 1280)
     }
 
+    // The card offering "Open apps with Tellyport", in place at the top of
+    // Settings, in both themes. Captured here for the same reason as the
+    // consent card: it shares the slot, and a new class records nothing.
+    @Test
+    fun tellyportCard_atTopOfSettings_light() = tellyportCardAtTopOfSettings(
+        ThemeMode.Light,
+        "compose_tellyport_card_settings_light_robolectric.png",
+    )
+
+    @Test
+    fun tellyportCard_atTopOfSettings_dark() = tellyportCardAtTopOfSettings(
+        ThemeMode.Dark,
+        "compose_tellyport_card_settings_dark_robolectric.png",
+    )
+
+    private fun tellyportCardAtTopOfSettings(themeMode: ThemeMode, name: String) {
+        composeRule.setContent {
+            TypeLauncherTheme(themeMode = themeMode, dynamicColor = false) {
+                SettingsScreen(
+                    state = LauncherUiState(isDefaultLauncher = true, isTellyportInstalled = true),
+                    innerPadding = PaddingValues(),
+                    onCloseSettings = {},
+                    onRequestDefaultLauncher = {},
+                    onDockEnabledChanged = {},
+                    onAppListLayoutChanged = {},
+                    onDockVisibleIconCountChanged = {},
+                    onAppListSortOrderChanged = {},
+                    onUnhideApp = {},
+                    onOpenLauncherAppInfo = {},
+                    onOpenPlayUpdate = {},
+                    onCompletePlayUpdate = {},
+                    onDismissPlayUpdate = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Open apps with Tellyport?").assertExists()
+        composeRule.onNodeWithText("Not now").assertExists()
+        composeRule.onNodeWithText("Turn on").assertExists()
+
+        capture(name, heightPx = 1280)
+    }
+
     @Test
     fun telemetryConsent_light() {
         composeRule.setContent {

@@ -98,6 +98,12 @@
 
 ### Decisions needing review
 
+- [ ] **Tellyport card in Settings, not Home** (2026-12-24): the card offering "Open
+      apps with Tellyport" sits with Settings' other cards rather than on Home, which
+      has none, and shows whenever Tellyport is installed and the setting is off:
+      Tellyport only shares which apps it has a profile for once its permission is
+      granted. English-only until approved.
+
 - [ ] **Settings in sections** (2026-12-16): kept the existing row labels
       inside the new sections ("App list/grid style", "Dock style",
       "Landscape dock") so their translations stand, rather than shortening

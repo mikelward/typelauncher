@@ -58,6 +58,44 @@ class SettingsScreenTest {
         composeRule.waitForIdle()
     }
 
+    // The card offering "Open apps with Tellyport": Turn on does what the
+    // switch does, Not now dismisses it, and it's gone once the setting is on.
+    @Test
+    fun tellyportCardTurnsTheSettingOnOrGoesAway() {
+        var state by mutableStateOf(LauncherUiState(isTellyportInstalled = true))
+        var turnedOn: Boolean? = null
+        var dismissed = false
+        composeRule.setContent {
+            TypeLauncherTheme {
+                SettingsScreen(
+                    state = state,
+                    innerPadding = PaddingValues(),
+                    onCloseSettings = {},
+                    onRequestDefaultLauncher = {},
+                    onDockEnabledChanged = {},
+                    onAppListLayoutChanged = {},
+                    onDockVisibleIconCountChanged = {},
+                    onAppListSortOrderChanged = {},
+                    onTellyportEnabledChanged = { turnedOn = it },
+                    onUnhideApp = {},
+                    onOpenLauncherAppInfo = {},
+                    onOpenPlayUpdate = {},
+                    onCompletePlayUpdate = {},
+                    onDismissPlayUpdate = {},
+                    onDismissTellyportCard = { dismissed = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(TELLYPORT_CARD_TURN_ON_TAG).performScrollTo().performClick()
+        assertEquals(true, turnedOn)
+        composeRule.onNodeWithTag(TELLYPORT_CARD_DISMISS_TAG).performScrollTo().performClick()
+        assertEquals(true, dismissed)
+
+        state = state.copy(isTellyportEnabled = true)
+        composeRule.onNodeWithTag(TELLYPORT_CARD_TAG).assertDoesNotExist()
+    }
+
     // "Letter strip" sits under "Sort apps by": its switch reports the setting
     // and stays live under a usage sort, where a line says when it applies.
     @Test

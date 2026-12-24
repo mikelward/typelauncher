@@ -1018,6 +1018,8 @@ internal data class LauncherUiState(
     // flag is on and Tellyport's permission is granted (the toggle requests it).
     val isTellyportInstalled: Boolean = false,
     val isTellyportEnabled: Boolean = false,
+    // Whether the user turned down Settings' card offering the setting above.
+    val isTellyportCardDismissed: Boolean = false,
     // Settings → "Analytics". Drives the Settings switch and, through the
     // ViewModel, whether Crashlytics and Performance Monitoring collect at all.
     //
