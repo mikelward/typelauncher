@@ -174,6 +174,23 @@ class MainActivityRobolectricScreenshotTest {
         saveScreenshot("compose_home_search_bar_bottom_robolectric.png")
     }
 
+    // "Dock position: Top" places the dock below the search bar and above the
+    // app list in portrait.
+    @Test
+    fun screenshot_home_dockAtTop() {
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { composeRule.activity.viewModel.setDockPlacement(DockPlacement.Top) }
+        composeRule.waitForIdle()
+
+        val search = composeRule.onNodeWithTag(SEARCH_FIELD_TAG).getBoundsInRoot()
+        val dock = composeRule.onNodeWithTag(DOCK_CARD_TAG).getBoundsInRoot()
+        val apps = composeRule.onNodeWithTag(APPS_CARD_TAG).getBoundsInRoot()
+        assertTrue("dock below search (search=$search, dock=$dock)", search.bottom <= dock.top)
+        assertTrue("apps below dock (dock=$dock, apps=$apps)", dock.bottom <= apps.top)
+
+        saveScreenshot("compose_home_dock_top_robolectric.png")
+    }
+
     @Test
     fun screenshot_home_appFoldersOffer() {
         composeRule.waitForIdle()

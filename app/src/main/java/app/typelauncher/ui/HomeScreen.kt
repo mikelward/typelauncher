@@ -1811,16 +1811,25 @@ internal fun HomeScreen(
             // for the search box only — apps, dock, recents bar, then search —
             // so the box rests on this layout's bottom edge, which is the top
             // of the keyboard reservation while the keyboard is up and the nav
-            // inset once it's dismissed. Heights are unchanged, so flipping the
-            // setting never resizes the app list.
+            // inset once it's dismissed. Dock at the top (portrait only;
+            // landscape follows LandscapeDockPosition) places the dock card(s)
+            // (personal above work) right after the top search bar (or at y = 0
+            // when the search bar is at the bottom) and above the app list.
+            // Heights are unchanged, so flipping either setting never resizes
+            // the app list.
+            val isDockAtTop = !isWiderThanPortrait && state.dockPlacement == DockPlacement.Top
             var y = 0
             if (state.searchBarPosition == SearchBarPosition.Top) {
                 search.place(x, 0)
                 y = search.height + searchSpacingPx
             }
+            if (isDockAtTop && dock != null && dock.height > 0) {
+                dock.place(0, y)
+                y += dock.height + spacingPx
+            }
             apps.place(x, y)
             y += apps.height
-            if (dock != null && dock.height > 0) {
+            if (!isDockAtTop && dock != null && dock.height > 0) {
                 dock.place(0, y + spacingPx)
                 y += spacingPx + dock.height
             }
@@ -7924,6 +7933,7 @@ internal fun SettingsScreen(
     onDockEnabledChanged: (Boolean) -> Unit,
     onAppListLayoutChanged: (AppListLayout) -> Unit,
     onDockLayoutChanged: (DockLayout) -> Unit = {},
+    onDockPlacementChanged: (DockPlacement) -> Unit = {},
     onLandscapeDockPositionChanged: (LandscapeDockPosition) -> Unit = {},
     onDockVisibleIconCountChanged: (Int) -> Unit,
     onWorkDockEnabledChanged: (Boolean) -> Unit = {},
@@ -8655,6 +8665,22 @@ internal fun SettingsScreen(
                         )
                     }
                     Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.DockPosition),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_dock_placement_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        DockPlacementDropdown(
+                            selected = state.dockPlacement,
+                            onPlacementChanged = onDockPlacementChanged,
+                        )
+                    }
+                    Row(
                         modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.LandscapeDock),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -9193,6 +9219,46 @@ private fun SearchBarPositionDropdown(
                     onClick = {
                         expanded = false
                         onPositionChanged(position)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockPlacementDropdown(
+    selected: DockPlacement,
+    onPlacementChanged: (DockPlacement) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.DockPosition) { expanded = true }
+    fun labelRes(placement: DockPlacement) = when (placement) {
+        DockPlacement.Bottom -> R.string.settings_dock_placement_option_bottom
+        DockPlacement.Top -> R.string.settings_dock_placement_option_top
+    }
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.testTag(DOCK_PLACEMENT_DROPDOWN_TAG),
+        ) {
+            Text(stringResource(labelRes(selected)))
+            Icon(
+                LauncherIcons.ArrowDropDown,
+                contentDescription = null,
+            )
+        }
+        LauncherDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            DockPlacement.entries.forEach { placement ->
+                DropdownMenuItem(
+                    text = { LauncherMenuItemText(stringResource(labelRes(placement))) },
+                    modifier = Modifier.testTag("$DOCK_PLACEMENT_OPTION_TAG:${placement.name}"),
+                    onClick = {
+                        expanded = false
+                        onPlacementChanged(placement)
                     },
                 )
             }
@@ -10328,6 +10394,12 @@ private fun settingsSearchValue(target: SettingsSearchTarget, state: LauncherUiS
             when (state.dockLayout) {
                 DockLayout.IconOnly -> R.string.settings_app_list_layout_option_icon_only
                 DockLayout.TitleBelow -> R.string.settings_app_list_layout_option_name_below
+            },
+        )
+        SettingsSearchTarget.DockPosition -> stringResource(
+            when (state.dockPlacement) {
+                DockPlacement.Bottom -> R.string.settings_dock_placement_option_bottom
+                DockPlacement.Top -> R.string.settings_dock_placement_option_top
             },
         )
         SettingsSearchTarget.LandscapeDock -> stringResource(

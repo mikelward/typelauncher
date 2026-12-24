@@ -535,6 +535,7 @@ internal class LauncherViewModel(
             isDockEnabled = dockSettingsStore.isDockEnabled,
             appListLayout = dockSettingsStore.appListLayout,
             dockLayout = dockSettingsStore.dockLayout,
+            dockPlacement = dockSettingsStore.dockPlacement,
             landscapeDockPosition = dockSettingsStore.landscapeDockPosition,
             dockIconSizeDp = dockSettingsStore.dockIconSizeDp,
             isWorkDockEnabled = dockSettingsStore.isWorkDockEnabled,
@@ -6094,6 +6095,12 @@ internal class LauncherViewModel(
     // app that has moved out of one.
     private fun refreshFolderSearch() {
         if (_uiState.value.query.isNotBlank()) refreshFilteredApps()
+    }
+
+    fun setDockPlacement(placement: DockPlacement) {
+        dockSettingsStore.dockPlacement = placement
+        _uiState.update { it.copy(dockPlacement = placement) }
+        logState("setDockPlacement=%s", placement)
     }
 
     fun setLandscapeDockPosition(position: LandscapeDockPosition) {

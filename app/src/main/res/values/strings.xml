@@ -149,6 +149,10 @@
     <string name="settings_app_list_layout_option_name_below">Name below</string>
     <string name="settings_app_list_layout_option_icon_only">Icon only</string>
     <string name="settings_dock_layout_title">Dock style</string>
+    <!-- Where the dock sits in portrait. -->
+    <string name="settings_dock_placement_title" tools:ignore="MissingTranslation">Dock position</string>
+    <string name="settings_dock_placement_option_bottom" tools:ignore="MissingTranslation">Bottom</string>
+    <string name="settings_dock_placement_option_top" tools:ignore="MissingTranslation">Top</string>
     <!-- Where the dock sits in landscape. -->
     <string name="settings_landscape_dock_position_title">Landscape dock</string>
     <string name="settings_landscape_dock_position_option_bottom">Bottom</string>
@@ -531,6 +535,7 @@
     <string name="settings_search_keywords_show_dock">favorites, pinned apps</string>
     <string name="settings_search_keywords_work_dock">work profile</string>
     <string name="settings_search_keywords_dock_style">labels</string>
+    <string name="settings_search_keywords_dock_position" tools:ignore="MissingTranslation">top, bottom, above, below</string>
     <string name="settings_search_keywords_landscape_dock">rotation, orientation, sideways</string>
     <string name="settings_search_keywords_search_bar">position</string>
     <string name="settings_search_keywords_keyboard">typing</string>

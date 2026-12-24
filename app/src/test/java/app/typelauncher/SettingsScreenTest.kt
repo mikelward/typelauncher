@@ -163,6 +163,36 @@ class SettingsScreenTest {
         assertEquals(SearchBarPosition.Bottom, picked)
     }
 
+    // "Dock position" is a Bottom/Top dropdown that reports the picked placement.
+    @Test
+    fun dockPlacementDropdownReportsThePickedPlacement() {
+        var picked: DockPlacement? = null
+        composeRule.setContent {
+            TypeLauncherTheme {
+                SettingsScreen(
+                    state = LauncherUiState(),
+                    innerPadding = PaddingValues(),
+                    onCloseSettings = {},
+                    onRequestDefaultLauncher = {},
+                    onDockEnabledChanged = {},
+                    onAppListLayoutChanged = {},
+                    onDockPlacementChanged = { picked = it },
+                    onDockVisibleIconCountChanged = {},
+                    onAppListSortOrderChanged = {},
+                    onUnhideApp = {},
+                    onOpenLauncherAppInfo = {},
+                    onOpenPlayUpdate = {},
+                    onCompletePlayUpdate = {},
+                    onDismissPlayUpdate = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag(DOCK_PLACEMENT_DROPDOWN_TAG).performScrollTo().assertTextContains("Bottom")
+        composeRule.onNodeWithTag(DOCK_PLACEMENT_DROPDOWN_TAG).performClick()
+        composeRule.onNodeWithTag("$DOCK_PLACEMENT_OPTION_TAG:${DockPlacement.Top.name}").performClick()
+        assertEquals(DockPlacement.Top, picked)
+    }
+
     // Regression coverage for the crash prompt's relocation from a Home
     // push-down banner to the top of Settings: the card is now driven by
     // `showCrashBanner`, not a value HomeScreen computes.
