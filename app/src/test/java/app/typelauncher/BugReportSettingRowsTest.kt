@@ -28,6 +28,7 @@ class BugReportSettingRowsTest {
         val appFolders = AppFolderStore(context)
         val playSort = PlaySortStore(context)
         store.isLetterStripEnabled = true
+        store.dockPlacement = DockPlacement.Top
         store.searchBarPosition = SearchBarPosition.Bottom
         appFolders.isEnabled = true
         appFolders.isAiSortEnabled = true
@@ -49,6 +50,7 @@ class BugReportSettingRowsTest {
 
         val rows = bugReportSettingRows(store, appFolders = appFolders, playSort = playSort).toMap()
 
+        assertEquals("Top", rows["Dock position"])
         assertEquals("true", rows["Letter strip enabled"])
         assertEquals("Bottom", rows["Search bar position"])
         assertEquals("true", rows["App folders enabled"])

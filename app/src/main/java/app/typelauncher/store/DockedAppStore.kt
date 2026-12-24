@@ -544,6 +544,19 @@ internal class DockSettingsStore(context: Context) {
         }
 
     /**
+     * Where Home's dock sits in portrait (see [DockPlacement]). Stored by name
+     * so an unknown value falls back to [DockPlacement.Bottom], the pre-setting
+     * behavior.
+     */
+    var dockPlacement: DockPlacement
+        get() = sharedPreferences.enumOrDefault(KEY_DOCK_PLACEMENT, DockPlacement.Bottom)
+        set(value) {
+            sharedPreferences.edit()
+                .putString(KEY_DOCK_PLACEMENT, value.name)
+                .apply()
+        }
+
+    /**
      * Where the dock sits in landscape (see [LandscapeDockPosition]). Stored by
      * name so an unknown value falls back to [LandscapeDockPosition.Bottom],
      * the pre-setting behavior.
@@ -1089,6 +1102,7 @@ internal class DockSettingsStore(context: Context) {
         const val KEY_APP_LIST_ICON_ONLY = "app_list_icon_only"
         const val KEY_APP_LIST_LAYOUT = "app_list_layout"
         const val KEY_DOCK_LAYOUT = "dock_layout"
+        const val KEY_DOCK_PLACEMENT = "dock_placement"
         const val KEY_LANDSCAPE_DOCK_POSITION = "landscape_dock_position"
         const val KEY_ICON_THEME = "icon_theme"
         const val KEY_APP_LIST_SORT_ORDER = "app_list_sort_order"

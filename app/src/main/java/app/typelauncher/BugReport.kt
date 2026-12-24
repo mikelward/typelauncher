@@ -345,6 +345,7 @@ internal fun bugReportSettingRows(
     return buildList {
         add("Work dock enabled" to settings.isWorkDockEnabled.toString())
         add("Dock layout" to settings.dockLayout.name)
+        add("Dock position" to settings.dockPlacement.name)
         add("Landscape dock position" to settings.landscapeDockPosition.name)
         add("Letter strip enabled" to settings.isLetterStripEnabled.toString())
         add("Search bar position" to settings.searchBarPosition.name)

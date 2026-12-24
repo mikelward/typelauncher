@@ -216,6 +216,15 @@ internal enum class SettingsSearchTarget(
         ),
         keywordsRes = R.string.settings_search_keywords_dock_style,
     ),
+    DockPosition(
+        R.string.settings_dock_placement_title,
+        SettingsSection.Dock,
+        optionRes = listOf(
+            R.string.settings_dock_placement_option_bottom,
+            R.string.settings_dock_placement_option_top,
+        ),
+        keywordsRes = R.string.settings_search_keywords_dock_position,
+    ),
     LandscapeDock(
         R.string.settings_landscape_dock_position_title,
         SettingsSection.Dock,

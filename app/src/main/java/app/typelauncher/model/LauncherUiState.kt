@@ -151,6 +151,17 @@ internal enum class SearchBarPosition {
     Bottom,
 }
 
+/**
+ * Where Home's dock sits in portrait. [Bottom] (the default) puts the personal
+ * dock (and work dock beneath it) below the app list; [Top] puts them above
+ * the app list (below the search bar when the search bar is at the top).
+ * Landscape continues to follow [LandscapeDockPosition].
+ */
+internal enum class DockPlacement {
+    Bottom,
+    Top,
+}
+
 internal enum class LandscapeDockPosition {
     Bottom,
     Right,
@@ -833,6 +844,7 @@ internal data class LauncherUiState(
     // How each dock slot renders. `IconOnly` (default) preserves the previous
     // launcher behavior; `TitleBelow` adds an `labelSmall` line below each icon.
     val dockLayout: DockLayout = DockLayout.IconOnly,
+    val dockPlacement: DockPlacement = DockPlacement.Bottom,
     val landscapeDockPosition: LandscapeDockPosition = LandscapeDockPosition.Bottom,
     // See `IconTheme`: `Monochrome` renders icons from their app's monochrome
     // themed-icon glyph in theme colors (API 33+); apps without a monochrome
