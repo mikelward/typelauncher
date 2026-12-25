@@ -1033,6 +1033,7 @@ private val KNOWN_PACKAGES = listOf(
         com.plexapp.android tv.twitch.android.app org.videolan.vlc com.mxtech.videoplayer.ad
         com.google.android.videos com.vimeo.android.videoapp com.dailymotion.dailymotion bbc.iplayer.android
         com.channel4.ondemand air.ITVMobilePlayer com.channel5.my5 com.apple.atve.androidtv.appletv
+        tv.tellypad tv.tellypad.debug
     """,
     AppCategory.Music to """
         com.spotify.music com.google.android.apps.youtube.music com.amazon.mp3
@@ -1262,6 +1263,7 @@ private val KNOWN_PACKAGES = listOf(
     AppCategory.Internet to """
         com.tailscale.ipn com.cloudflare.cloudflareoneagent com.wireguard.android
         net.openvpn.openvpn com.zerotier.one com.virginmedia.android.youraccount
+        tv.tellyport tv.tellyport.debug
     """,
     AppCategory.Health to """
         epic.mychart.android net.iplato.mygp com.innovatise.bettergll

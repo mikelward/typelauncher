@@ -18,6 +18,17 @@ class KnownAppsTest {
     }
 
     @Test
+    fun theSameDevelopersTvApps_goByPackage() {
+        // The maintainer, 2026-12-25: Tellypad in Media, Tellyport in Internet.
+        for (tellypad in listOf("tv.tellypad", "tv.tellypad.debug")) {
+            assertEquals(AppCategory.Media, knownAppCategory(tellypad, "Tellypad"))
+        }
+        for (tellyport in listOf("tv.tellyport", "tv.tellyport.debug")) {
+            assertEquals(AppCategory.Internet, knownAppCategory(tellyport, "Tellyport"))
+        }
+    }
+
+    @Test
     fun gamesPublishers_goByPrefix() {
         assertEquals(AppCategory.Games, knownAppCategory("com.netflix.NGP.RedDeadRedemption"))
         assertEquals(AppCategory.Games, knownAppCategory("com.supercell.clashofclans"))
