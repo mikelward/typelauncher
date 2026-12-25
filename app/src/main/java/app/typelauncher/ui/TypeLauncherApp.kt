@@ -842,6 +842,8 @@ internal fun TypeLauncherApp(
         // flag synchronously during the lifecycle dispatch, before that first
         // frame is drawn.
         var keyboardSeenThisHomePresence by remember { mutableStateOf(false) }
+        var homeDragReservationPinned by remember { mutableStateOf(false) }
+        var homeDragPinnedReservationDp by remember { mutableStateOf(0.dp) }
         LaunchedEffect(imeVisible) {
             LauncherDebugLog.event("Home imeVisible=%s", imeVisible)
             if (imeVisible) keyboardSeenThisHomePresence = true
@@ -855,6 +857,7 @@ internal fun TypeLauncherApp(
                 if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_RESUME) {
                     keyboardSeenThisHomePresence = false
                     searchRevealedInTightLandscape = false
+                    homeDragReservationPinned = false
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -866,6 +869,7 @@ internal fun TypeLauncherApp(
             if (state.destination !is LauncherDestination.Home || state.isSettingsOpen) {
                 keyboardSeenThisHomePresence = false
                 searchRevealedInTightLandscape = false
+                homeDragReservationPinned = false
             }
         }
         // Gate on the animation target, not just `imeVisible`: while the
@@ -949,10 +953,17 @@ internal fun TypeLauncherApp(
             }
             searchDockRevealReservationPinned = false
         }
-        val effectiveKeyboardReservationDp = if (searchDockRevealReservationPinned) {
-            searchDockRevealPinnedReservationDp
-        } else {
-            unpinnedKeyboardReservationDp
+        // --- Home drag: pin the keyboard reservation while a drag is in flight. ---
+        // Starting any drag (dock occupant, folder member, or app-list item)
+        // dismisses the soft keyboard so the dock and its bottom edge drop bar
+        // have clear room, while pinning the reservation keeps the dock and
+        // app list from jumping out from under the finger mid-drag. The pin
+        // releases as soon as the drag ends so the layout settles cleanly into
+        // the freed space.
+        val effectiveKeyboardReservationDp = when {
+            searchDockRevealReservationPinned -> searchDockRevealPinnedReservationDp
+            homeDragReservationPinned -> homeDragPinnedReservationDp
+            else -> unpinnedKeyboardReservationDp
         }
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
@@ -1263,6 +1274,19 @@ internal fun TypeLauncherApp(
                                         searchDockRevealReservationPinned = true
                                     }
                                     searchDockRevealActive = active
+                                },
+                                onHomeDragActiveChanged = { active ->
+                                    if (active) {
+                                        if (!homeDragReservationPinned) {
+                                            homeDragPinnedReservationDp = currentUnpinnedReservationDp
+                                            homeDragReservationPinned = true
+                                        }
+                                        if (currentUnpinnedReservationDp > 0.dp && !searchDockRevealActive) {
+                                            keyboardSeenThisHomePresence = true
+                                        }
+                                    } else {
+                                        homeDragReservationPinned = false
+                                    }
                                 },
                                 onRequestShowKeyboard = onRequestShowKeyboard,
                             )

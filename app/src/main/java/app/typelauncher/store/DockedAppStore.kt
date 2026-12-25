@@ -4,6 +4,15 @@ import android.content.Context
 import android.content.SharedPreferences
 import java.util.LinkedHashSet
 
+/**
+ * Row sentinel passed to dock reorder/drop callbacks when an icon is dropped
+ * on a dock card's top edge drop bar to create a new row above the first shown
+ * row (shifting existing rows down). Appending a new row below passes the
+ * rendered row count, which [DockedAppStore.keptRow] maps past the last kept
+ * row.
+ */
+internal const val DOCK_NEW_TOP_ROW = -1
+
 internal class DockedAppStore(
     context: Context,
     preferencesName: String = DEFAULT_PREFERENCES_NAME,
@@ -172,6 +181,40 @@ internal class DockedAppStore(
             dockedIds = LinkedHashSet(dockedAppIdsInGridRankOrder(dockedIds.toList(), dockPositions, columns, sortOrder))
             save()
         }
+
+    /**
+     * Move [appId] onto a freshly-inserted row immediately above [beforeRow],
+     * shifting every other kept occupant at `row >= beforeRow` down by one.
+     * Any row left empty by [appId] departing its previous slot is collapsed by
+     * [resolvedDockPositions], matching [move].
+     */
+    fun insertRowAbove(
+        appId: String,
+        beforeRow: Int,
+        column: Int,
+        columnCount: Int,
+        sortOrder: AppListSortOrder,
+    ) = synchronized(lock) {
+        if (appId !in dockedIds) return@synchronized
+        val columns = columnCount.coerceAtLeast(1)
+        val insertRow = beforeRow.coerceAtLeast(0)
+        val targetColumn = column.coerceIn(0, columns - 1)
+        val currentPositions = resolvedDockPositions(dockedIds.toList(), dockPositions, columns)
+        val shifted = LinkedHashMap<String, DockPosition>(currentPositions.size)
+        currentPositions.forEach { (id, position) ->
+            if (id != appId) {
+                shifted[id] = if (position.row >= insertRow) {
+                    DockPosition(position.row + 1, position.column)
+                } else {
+                    position
+                }
+            }
+        }
+        shifted[appId] = DockPosition(insertRow, targetColumn)
+        dockPositions = resolvedDockPositions(dockedIds.toList(), shifted, columns).toMutableMap()
+        dockedIds = LinkedHashSet(dockedAppIdsInGridRankOrder(dockedIds.toList(), dockPositions, columns, sortOrder))
+        save()
+    }
 
     /**
      * Merge two dock occupants into a folder and return the resulting folder id.

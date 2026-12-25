@@ -296,6 +296,11 @@ internal fun HomeScreen(
     // false when the reveal ends. The host pins the keyboard-space reservation
     // while this is true so the home layout doesn't reflow mid-drag.
     onSearchDockRevealChanged: (Boolean) -> Unit = {},
+    // True while any Home drag past touch slop (dock occupant, folder member,
+    // or eligible app-list item) is in flight, false when it ends. The host
+    // pins the keyboard-space reservation during the drag so dismissing the
+    // keyboard never shifts the dock or app list out from under the finger.
+    onHomeDragActiveChanged: (Boolean) -> Unit = {},
     // Raises the soft keyboard again (routed to the search field's focus +
     // show request) when a search-time reveal ends without docking anything.
     onRequestShowKeyboard: () -> Unit = {},
@@ -486,15 +491,21 @@ internal fun HomeScreen(
     // popup's explicit action).
     // A side-column dock stays on screen while typing (see `isDockSlotPresent`),
     // so there is nothing to reveal.
-    val latestSearchDockRevealAvailable by rememberUpdatedState<(InstalledApp) -> Boolean>(
+    val latestListDragCanDock by rememberUpdatedState<(InstalledApp) -> Boolean>(
         { app ->
-            !isDockOnSide &&
-                landscapeTier != HomeLandscapeTier.Compact &&
+            landscapeTier != HomeLandscapeTier.Compact &&
                 !app.isInFolder &&
                 (state.isDockEnabled || (showWorkDock && app.isWorkApp))
         },
     )
+    val latestSearchDockRevealAvailable by rememberUpdatedState<(InstalledApp) -> Boolean>(
+        { app -> !isDockOnSide && latestListDragCanDock(app) },
+    )
     val latestOnSearchDockRevealChanged by rememberUpdatedState(onSearchDockRevealChanged)
+    val latestOnHomeDragActiveChanged by rememberUpdatedState(onHomeDragActiveChanged)
+    DisposableEffect(Unit) {
+        onDispose { latestOnHomeDragActiveChanged(false) }
+    }
     val latestOnRequestShowKeyboard by rememberUpdatedState(onRequestShowKeyboard)
     val latestOnClearQuery by rememberUpdatedState(onClearQuery)
     val latestDockFolders by rememberUpdatedState(state.dockFolders)
@@ -525,7 +536,14 @@ internal fun HomeScreen(
     // slot) so the icon reads as "picked up" into the floating drag overlay rather
     // than left duplicated in place.
     var draggingListAppId by remember { mutableStateOf<String?>(null) }
+    var draggingListApp by remember { mutableStateOf<InstalledApp?>(null) }
+    var draggingListCenter by remember { mutableStateOf<Offset?>(null) }
     val listAppCenters = remember { mutableStateMapOf<String, Offset>() }
+    val density = LocalDensity.current
+    val latestNewRowEdgeInsetPx by rememberUpdatedState(with(density) { DOCK_NEW_ROW_EDGE_INSET_DP.dp.toPx() })
+    val latestNewRowOuterSlopPx by rememberUpdatedState(with(density) { DOCK_NEW_ROW_EDGE_OUTER_SLOP_DP.dp.toPx() })
+    val latestIsWiderThanPortrait by rememberUpdatedState(isWiderThanPortrait)
+    val latestAppListBoundsInRoot by rememberUpdatedState(appListBoundsInRoot)
     val latestPersonalDockDropTarget by rememberUpdatedState(personalDockDropTarget)
     val latestWorkDockDropTarget by rememberUpdatedState(workDockDropTarget)
     val latestPersonalDockDropTargetLeft by rememberUpdatedState(personalDockDropTargetLeft)
@@ -557,16 +575,31 @@ internal fun HomeScreen(
             onDragStart = { app ->
                 listDragOffset = Offset.Zero
                 draggingListAppId = app.id
+                draggingListApp = app
+                draggingListCenter = listAppCenters[app.id]
+                // Dismiss the soft keyboard once a drag actually starts (past
+                // touch slop), pinning the reservation until release so the list
+                // and dock stay steady under the finger. Search-time dock reveal
+                // already hid and pinned on long-press arm.
+                if (!searchDockRevealActive && latestListDragCanDock(app)) {
+                    latestOnHomeDragActiveChanged(true)
+                    latestKeyboardController?.hide()
+                }
             },
             onDrag = { app, delta ->
                 listDragOffset += delta
                 listAppCenters[app.id]?.let { origin ->
-                    latestOnFolderMemberDragFloat(app, origin + listDragOffset)
+                    val center = origin + listDragOffset
+                    draggingListCenter = center
+                    latestOnFolderMemberDragFloat(app, center)
                 }
             },
             onDragEnd = { app, canceled ->
+                latestOnHomeDragActiveChanged(false)
                 latestOnFolderMemberDragFloat(null, Offset.Zero)
                 draggingListAppId = null
+                draggingListApp = null
+                draggingListCenter = null
                 val origin = listAppCenters[app.id]
                 // Folder members never resolve a drop: the store's dock() and
                 // merge are no-ops for an app already inside a folder, so
@@ -591,8 +624,13 @@ internal fun HomeScreen(
                         folders: List<ResolvedDockFolder>,
                         onAtPosition: (String, Int, Int) -> Unit,
                         onIntoOccupant: (String, String) -> Unit,
+                        useOuterSlop: Boolean,
+                        siblingDockBounds: Rect?,
                     ): Boolean {
-                        if (target.bounds?.contains(center) != true) return false
+                        val portraitNewRow = !latestIsWiderThanPortrait &&
+                            target.occupants.values.any { occupantId -> occupantId != app.id }
+                        if (!useOuterSlop && target.bounds?.contains(center) != true) return false
+                        if (useOuterSlop && !portraitNewRow) return false
                         val pitch = dockSlotPitch(target.slotCenters)
                         val mergeRadiusPx = if (pitch.isFinite()) {
                             pitch * DOCK_MERGE_CENTER_RADIUS_FRACTION
@@ -607,6 +645,12 @@ internal fun HomeScreen(
                                 dockSlotCenters = target.slotCenters,
                                 occupantByPosition = target.occupants,
                                 mergeRadiusPx = mergeRadiusPx,
+                                newRowEdgeInsetPx = if (portraitNewRow) latestNewRowEdgeInsetPx else 0f,
+                                newRowOuterSlopPx = if (useOuterSlop && portraitNewRow) latestNewRowOuterSlopPx else 0f,
+                                dockRowCount = target.rowCount,
+                                dockColumnCount = target.columnCount,
+                                appListBounds = latestAppListBoundsInRoot,
+                                siblingDockBounds = siblingDockBounds,
                             )
                         ) {
                             is FolderMemberDropTarget.DockSlot ->
@@ -629,36 +673,42 @@ internal fun HomeScreen(
                         }
                         return true
                     }
-    
-                    val landedOnPersonal = listOfNotNull(
-                        latestPersonalDockDropTarget,
-                        latestPersonalDockDropTargetLeft,
-                    ).any { target ->
-                        dropOnto(
-                            target,
-                            latestDockFolders,
-                            { appId, row, column ->
-                                // Landscape renders a flattened view of the portrait
-                                // grid, so the rendered cell is redirected to the
-                                // first open portrait cell (see the holder above).
-                                val safeCell = landscapeSafePersonalDockCell
-                                if (safeCell != null) {
-                                    latestOnDockAppAtPosition(appId, safeCell.row, safeCell.column)
-                                } else {
-                                    latestOnDockAppAtPosition(appId, row, column)
-                                }
-                            },
-                            latestOnDockAppIntoOccupant,
-                        )
-                    }
-                    // The work dock is work-apps-only: a personal app released over it
-                    // falls through (no-op), staying in the list.
-                    val landedOnWork = if (!landedOnPersonal && app.isWorkApp) {
-                        listOfNotNull(latestWorkDockDropTarget, latestWorkDockDropTargetLeft).any { target ->
+
+                    fun tryDrop(useOuterSlop: Boolean): Boolean {
+                        val landedOnPersonal = listOfNotNull(
+                            latestPersonalDockDropTarget,
+                            latestPersonalDockDropTargetLeft,
+                        ).any { target ->
                             dropOnto(
-                                target,
-                                latestWorkDockFolders,
-                                { appId, row, column ->
+                                target = target,
+                                folders = latestDockFolders,
+                                onAtPosition = { appId, row, column ->
+                                    // Landscape renders a flattened view of the portrait
+                                    // grid, so the rendered cell is redirected to the
+                                    // first open portrait cell (see the holder above).
+                                    val safeCell = landscapeSafePersonalDockCell
+                                    if (safeCell != null) {
+                                        latestOnDockAppAtPosition(appId, safeCell.row, safeCell.column)
+                                    } else {
+                                        latestOnDockAppAtPosition(appId, row, column)
+                                    }
+                                },
+                                onIntoOccupant = latestOnDockAppIntoOccupant,
+                                useOuterSlop = useOuterSlop,
+                                siblingDockBounds = latestWorkDockDropTarget?.bounds,
+                            )
+                        }
+                        if (landedOnPersonal) return true
+                        // The work dock is work-apps-only: a personal app released over it
+                        // falls through (no-op), staying in the list.
+                        return app.isWorkApp && listOfNotNull(
+                            latestWorkDockDropTarget,
+                            latestWorkDockDropTargetLeft,
+                        ).any { target ->
+                            dropOnto(
+                                target = target,
+                                folders = latestWorkDockFolders,
+                                onAtPosition = { appId, row, column ->
                                     val safeCell = landscapeSafeWorkDockCell
                                     if (safeCell != null) {
                                         latestOnDockAppAtWorkDockPosition(appId, safeCell.row, safeCell.column)
@@ -666,17 +716,21 @@ internal fun HomeScreen(
                                         latestOnDockAppAtWorkDockPosition(appId, row, column)
                                     }
                                 },
-                                latestOnDockAppIntoWorkDockOccupant,
+                                onIntoOccupant = latestOnDockAppIntoWorkDockOccupant,
+                                useOuterSlop = useOuterSlop,
+                                siblingDockBounds = latestPersonalDockDropTarget?.bounds,
                             )
                         }
-                    } else {
-                        false
                     }
+
+                    // Try strict in-card drops first so the two dock cards never compete,
+                    // then fall back to the forgiving outer edge-bar slop on portrait docks.
+                    val landed = tryDrop(useOuterSlop = false) || tryDrop(useOuterSlop = true)
                     // A drop that landed during a search-time reveal clears the
                     // query: the blank-query home (dock included) is the
                     // confirmation, so the keyboard stays down at the disarm
                     // that follows.
-                    if ((landedOnPersonal || landedOnWork) && searchDockRevealActive) {
+                    if (landed && searchDockRevealActive) {
                         searchDockRevealDropLanded = true
                         latestOnClearQuery()
                     }
@@ -1053,6 +1107,7 @@ internal fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(HOME_CARD_SPACING_DP.dp),
                 ) {
                     if (showPersonalCard) {
+                        val personalExternalDrag = draggingListApp?.takeIf { !isWiderThanPortrait && !it.isInFolder }
                         DockCard(
                             dockedApps = if (personalWhole) {
                                 state.dockedApps
@@ -1107,6 +1162,9 @@ internal fun HomeScreen(
                                 }
                             },
                             appListBoundsInRoot = appListBoundsInRoot,
+                            siblingDockBoundsInRoot = workDockDropTarget?.bounds,
+                            externalDragCenter = if (personalExternalDrag != null) draggingListCenter else null,
+                            externalDraggedAppId = personalExternalDrag?.id,
                             onExplodeFolder = onExplodeDockFolder,
                             onResetRank = onResetRank,
                             onRenameApp = onRenameApp,
@@ -1116,11 +1174,22 @@ internal fun HomeScreen(
                             onHideApp = onHideApp,
                             onUninstallApp = onUninstallApp,
                             onDragStateChanged = onDockDragChanged,
+                            onDragActiveChanged = { active ->
+                                if (active) {
+                                    latestOnHomeDragActiveChanged(true)
+                                    latestKeyboardController?.hide()
+                                } else {
+                                    latestOnHomeDragActiveChanged(false)
+                                }
+                            },
                             homeReturnEvents = homeReturnEvents,
                             showAddButtonHint = state.shouldShowDockAddHint && strip != DockStrip.Left,
                         )
                     }
                     if (showWorkCard) {
+                        val workExternalDrag = draggingListApp?.takeIf {
+                            !isWiderThanPortrait && it.isWorkApp && !it.isInFolder
+                        }
                         // Match `DockCard`'s own row-count calculation (which
                         // is `maxOccupiedRow + 1` over the resolved-positions
                         // map, not just `ceil(size / dockIconCount)`) so a
@@ -1210,6 +1279,9 @@ internal fun HomeScreen(
                                 }
                             },
                             appListBoundsInRoot = appListBoundsInRoot,
+                            siblingDockBoundsInRoot = personalDockDropTarget?.bounds,
+                            externalDragCenter = if (workExternalDrag != null) draggingListCenter else null,
+                            externalDraggedAppId = workExternalDrag?.id,
                             onExplodeFolder = onExplodeDockFolder,
                             onResetRank = onResetRank,
                             onRenameApp = onRenameApp,
@@ -1219,6 +1291,14 @@ internal fun HomeScreen(
                             onHideApp = onHideApp,
                             onUninstallApp = onUninstallApp,
                             onDragStateChanged = onDockDragChanged,
+                            onDragActiveChanged = { active ->
+                                if (active) {
+                                    latestOnHomeDragActiveChanged(true)
+                                    latestKeyboardController?.hide()
+                                } else {
+                                    latestOnHomeDragActiveChanged(false)
+                                }
+                            },
                             tags = DockTestTags.Work,
                             homeReturnEvents = homeReturnEvents,
                             showAddButtonHint = state.shouldShowWorkDockAddHint && strip != DockStrip.Left,
@@ -2209,6 +2289,8 @@ internal data class DockTestTags(
     val appIconTag: String,
     val addButtonTag: String,
     val folderTag: String,
+    val newRowTopBarTag: String,
+    val newRowBottomBarTag: String,
 ) {
     companion object {
         val Personal = DockTestTags(
@@ -2218,6 +2300,8 @@ internal data class DockTestTags(
             appIconTag = DOCK_APP_ICON_TAG,
             addButtonTag = DOCK_ADD_BUTTON_TAG,
             folderTag = DOCK_FOLDER_TAG,
+            newRowTopBarTag = DOCK_NEW_ROW_TOP_BAR_TAG,
+            newRowBottomBarTag = DOCK_NEW_ROW_BOTTOM_BAR_TAG,
         )
         val Work = DockTestTags(
             cardTag = WORK_DOCK_CARD_TAG,
@@ -2226,6 +2310,8 @@ internal data class DockTestTags(
             appIconTag = WORK_DOCK_APP_ICON_TAG,
             addButtonTag = WORK_DOCK_ADD_BUTTON_TAG,
             folderTag = WORK_DOCK_FOLDER_TAG,
+            newRowTopBarTag = WORK_DOCK_NEW_ROW_TOP_BAR_TAG,
+            newRowBottomBarTag = WORK_DOCK_NEW_ROW_BOTTOM_BAR_TAG,
         )
     }
 }
@@ -2269,6 +2355,15 @@ private fun DockCard(
     // search field, the margins, or the other dock (the deferred cross-dock move)
     // is ignored so the pinned icon isn't lost.
     appListBoundsInRoot: Rect? = null,
+    // The sibling dock card's bounds (work dock for personal, personal for work)
+    // so the outer overshoot slop of an edge drop bar never steals drops over the
+    // adjacent dock card.
+    siblingDockBoundsInRoot: Rect? = null,
+    // Live floating center (in root coordinates) and app id of an eligible app
+    // dragged out of the app list, so this dock can show and highlight its
+    // top/bottom new-row edge drop bars during the drag.
+    externalDragCenter: Offset? = null,
+    externalDraggedAppId: String? = null,
     onExplodeFolder: (String) -> Unit = {},
     onResetRank: (InstalledApp) -> Unit,
     onRenameApp: (InstalledApp, String) -> Unit,
@@ -2278,6 +2373,12 @@ private fun DockCard(
     onHideApp: (InstalledApp) -> Unit,
     onUninstallApp: (InstalledApp) -> Unit,
     onDragStateChanged: (Boolean) -> Unit = {},
+    // True only while an actual drag past touch slop (dock occupant or open
+    // folder member) is in flight, false when it ends. Unlike
+    // `onDragStateChanged` (which fires at long-press arm to suppress carousel
+    // swipes), bare long-press menus leave this untouched so they preserve the
+    // keyboard.
+    onDragActiveChanged: (Boolean) -> Unit = {},
     tags: DockTestTags = DockTestTags.Personal,
     // Emits whenever the launcher returns to a fresh Home (see
     // `LauncherViewModel.homeReturnEvents`); an open folder closes when it
@@ -2317,12 +2418,16 @@ private fun DockCard(
     // joins this target's folder). Always null when folders are disabled, so
     // the dock keeps its pre-folders reorder/swap physics.
     var hoveredMergeTargetId by remember { mutableStateOf<String?>(null) }
+    // Pending new-row edge drop armed while dragging an occupant onto the top
+    // or bottom edge drop bar (committed on clean release only, matching merges).
+    var hoveredNewRow by remember { mutableStateOf<DockNewRowTarget?>(null) }
     // The dock card's bounds in root coordinates and whether a member dragged out
     // of the open folder has left them. Together they drive the collapse-on-exit:
     // the hidden dock grid is revealed and the folder overlay hidden so the dock
     // shows through while the dragged icon floats above (see the open-folder block).
     var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var memberDragExited by remember { mutableStateOf(false) }
+    var memberDragCenter by remember { mutableStateOf<Offset?>(null) }
     // Latched once a *loose dock app* is dragged off the dock card (up into the
     // app list): the reorder/merge stops and a release outside the card undocks
     // it. Folders never set this — dragging a folder out is not an undock.
@@ -2345,12 +2450,19 @@ private fun DockCard(
     val latestOnReorderDock by rememberUpdatedState(onReorderDock)
     val latestOnMergeDock by rememberUpdatedState(onMergeDock)
     val latestOnDragStateChanged by rememberUpdatedState(onDragStateChanged)
+    val latestOnDragActiveChanged by rememberUpdatedState(onDragActiveChanged)
     val latestCompanionDropTarget by rememberUpdatedState(companionDropTarget)
     val scrollState = rememberScrollState()
     val columns = dockIconCount.coerceAtLeast(1)
     val occupiedPositions = resolvedPositions.values.toSet()
     val maxOccupiedRow = occupiedPositions.maxOfOrNull { position -> position.row } ?: 0
     val rowCount = (maxOccupiedRow + 1).coerceAtLeast(1)
+    val visibleSlotCenters = slotCenters.filterKeys { slot ->
+        slot.row in 0 until rowCount && slot.column in 0 until columns
+    }
+    val density = LocalDensity.current
+    val newRowEdgeInsetPx = with(density) { DOCK_NEW_ROW_EDGE_INSET_DP.dp.toPx() }
+    val newRowOuterSlopPx = with(density) { DOCK_NEW_ROW_EDGE_OUTER_SLOP_DP.dp.toPx() }
     val appByPosition = dockedApps.mapNotNull { app ->
         resolvedPositions[app.id]?.let { position -> position to app }
     }.toMap()
@@ -2371,7 +2483,9 @@ private fun DockCard(
         draggedAppId = occupantId
         dragOffset = Offset.Zero
         hoveredMergeTargetId = null
+        hoveredNewRow = null
         occupantDragExited = false
+        latestOnDragActiveChanged(true)
     }
     val onOccupantDrag: (String, Offset) -> Unit = { occupantId, delta ->
         if (occupantDragExited) {
@@ -2381,53 +2495,95 @@ private fun DockCard(
             val visibleCenters = slotCenters.filterKeys { slot ->
                 slot.row in 0 until rowCount && slot.column in 0 until columns
             }
-            // The slot pitch drives the folder merge/swap thresholds.
-            val pitch = dockSlotPitch(visibleCenters)
-            val mergeRadiusPx =
-                if (pitch.isFinite()) pitch * DOCK_MERGE_CENTER_RADIUS_FRACTION else Float.POSITIVE_INFINITY
-            val swapBufferPx = if (pitch.isFinite()) pitch * DOCK_SWAP_BUFFER_FRACTION else 0f
-            handleDockDrag(
-                delta = delta,
-                draggedAppId = occupantId,
-                currentOccupantIds = latestOccupantIds,
-                currentDockPositions = resolvedPositions,
-                slotCenters = visibleCenters,
-                onReorder = latestOnReorderDock,
-                currentOffset = dragOffset,
-                setOffset = { dragOffset = it },
-                mergeEnabled = true,
-                occupantByPosition = occupantByPosition,
-                mergeRadiusPx = mergeRadiusPx,
-                swapBufferPx = swapBufferPx,
-                onMergeTarget = { hoveredMergeTargetId = it },
-            )
+            val currentOrigin = resolvedPositions[occupantId]?.let { position -> slotCenters[position] }
+            val candidateCenter = currentOrigin?.let { it + dragOffset + delta }
+            val edgeTarget = if (reorderEnabled && occupantIds.size >= 2 && candidateCenter != null) {
+                resolveDockNewRowEdge(
+                    point = candidateCenter,
+                    dockBounds = dockBoundsInRoot,
+                    slotCenters = visibleCenters,
+                    columns = columns,
+                    edgeInsetPx = newRowEdgeInsetPx,
+                    outerSlopPx = newRowOuterSlopPx,
+                    appListBounds = appListBoundsInRoot,
+                    siblingDockBounds = siblingDockBoundsInRoot,
+                )
+            } else {
+                null
+            }
+            if (edgeTarget != null) {
+                // Hovering the top/bottom edge drop bar: track the finger cleanly
+                // without swapping or arming a folder merge, and commit the new
+                // row on release.
+                dragOffset += delta
+                hoveredNewRow = edgeTarget
+                hoveredMergeTargetId = null
+            } else {
+                hoveredNewRow = null
+                val draggedApp = dockedApps.firstOrNull { app -> app.id == occupantId }
+                val exitingIntoAppList = draggedApp != null &&
+                    candidateCenter != null &&
+                    appListBoundsInRoot?.contains(candidateCenter) == true
+                if (exitingIntoAppList) {
+                    // Crossing out of the dock card into the app list (e.g. up
+                    // from the top edge bar to undock): let occupantDragExited
+                    // latch below without firing a spurious boundary-frame swap.
+                    dragOffset += delta
+                    hoveredMergeTargetId = null
+                } else {
+                    // The slot pitch drives the folder merge/swap thresholds.
+                    val pitch = dockSlotPitch(visibleCenters)
+                    val mergeRadiusPx =
+                        if (pitch.isFinite()) pitch * DOCK_MERGE_CENTER_RADIUS_FRACTION else Float.POSITIVE_INFINITY
+                    val swapBufferPx = if (pitch.isFinite()) pitch * DOCK_SWAP_BUFFER_FRACTION else 0f
+                    handleDockDrag(
+                        delta = delta,
+                        draggedAppId = occupantId,
+                        currentOccupantIds = latestOccupantIds,
+                        currentDockPositions = resolvedPositions,
+                        slotCenters = visibleCenters,
+                        onReorder = latestOnReorderDock,
+                        currentOffset = dragOffset,
+                        setOffset = { dragOffset = it },
+                        mergeEnabled = true,
+                        occupantByPosition = occupantByPosition,
+                        mergeRadiusPx = mergeRadiusPx,
+                        swapBufferPx = swapBufferPx,
+                        onMergeTarget = { hoveredMergeTargetId = it },
+                    )
+                }
+            }
         }
-        // A loose dock app dragged off the card lifts into the floating overlay so
-        // it can be released over the app list to undock. Folders are exempt.
+        // A loose dock app dragged off the card (to undock) or onto a top/bottom
+        // new-row edge bar lifts into the top-level floating overlay so neither
+        // the dock's scroll container nor the card's rounded border clips it.
+        // Folders stay in-grid (and never undock).
         val origin = resolvedPositions[occupantId]?.let { position -> slotCenters[position] }
         if (origin != null) {
             val center = origin + dragOffset
             val draggedApp = dockedApps.firstOrNull { app -> app.id == occupantId }
-            if (!occupantDragExited && draggedApp != null &&
+            if (!occupantDragExited && hoveredNewRow == null && draggedApp != null &&
                 dockBoundsInRoot?.contains(center) == false
             ) {
                 occupantDragExited = true
                 hoveredMergeTargetId = null
+                hoveredNewRow = null
             }
-            if (occupantDragExited) {
+            if (draggedApp != null && (occupantDragExited || hoveredNewRow != null)) {
                 onFolderMemberDragFloat(draggedApp, center)
+            } else if (draggedApp != null) {
+                onFolderMemberDragFloat(null, Offset.Zero)
             }
         }
     }
     // [canceled] is true when the gesture ended abnormally (the system stole the
     // pointer stream, the tracked pointer vanished, or the gesture coroutine was
     // canceled). Swaps are already persisted live, so a cancel just drops the
-    // icon; but a pending *merge* must NOT commit on an abnormal end — that would
-    // create a folder the user never released onto. So merge commits on a clean
-    // release only.
+    // icon; but a pending *merge* or *new-row edge drop* must NOT commit on an
+    // abnormal end — both commit on a clean release only.
     val onOccupantDragEnd: (String, Boolean) -> Unit = { occupantId, canceled ->
+        onFolderMemberDragFloat(null, Offset.Zero)
         if (occupantDragExited) {
-            onFolderMemberDragFloat(null, Offset.Zero)
             val draggedApp = dockedApps.firstOrNull { app -> app.id == occupantId }
             val origin = resolvedPositions[occupantId]?.let { position -> slotCenters[position] }
             val center = origin?.let { it + dragOffset }
@@ -2460,15 +2616,24 @@ private fun DockCard(
                 }
             }
         } else {
+            val newRowTarget = hoveredNewRow
             val mergeTarget = hoveredMergeTargetId
-            if (!canceled && mergeTarget != null && mergeTarget != occupantId) {
+            if (!canceled && newRowTarget != null) {
+                val targetRow = when (newRowTarget.edge) {
+                    DockNewRowEdge.Top -> DOCK_NEW_TOP_ROW
+                    DockNewRowEdge.Bottom -> rowCount
+                }
+                latestOnReorderDock(occupantId, targetRow, newRowTarget.column)
+            } else if (!canceled && mergeTarget != null && mergeTarget != occupantId) {
                 latestOnMergeDock(occupantId, mergeTarget)
             }
         }
         draggedAppId = null
         dragOffset = Offset.Zero
         hoveredMergeTargetId = null
+        hoveredNewRow = null
         occupantDragExited = false
+        latestOnDragActiveChanged(false)
     }
 
     // The folder whose grid is open in place of the dock, or null. Opening swaps
@@ -2495,15 +2660,54 @@ private fun DockCard(
                 val visibleCenters = slotCenters.filterKeys { slot ->
                     slot.row in 0 until rowCount && slot.column in 0 until columns
                 }
-                DockDropTarget(dockBoundsInRoot, visibleCenters, occupantByPosition)
+                DockDropTarget(
+                    bounds = dockBoundsInRoot,
+                    slotCenters = visibleCenters,
+                    occupants = occupantByPosition,
+                    rowCount = rowCount,
+                    columnCount = columns,
+                )
             },
         )
     }
-    // Republish when a folder opens or closes (no layout event fires on its own),
-    // so the suppressed/restored target lands in the host immediately.
-    LaunchedEffect(inPlaceFolder != null) { reportDockGeometry() }
+    // Republish when a folder opens or closes or the dock's grid/occupancy
+    // changes without moving slot bounds, so the host's drop target stays fresh.
+    LaunchedEffect(inPlaceFolder != null, rowCount, columns, occupantByPosition) { reportDockGeometry() }
+    val showNewRowEdgeBars = reorderEnabled &&
+        (inPlaceFolder == null || memberDragExited) &&
+        (
+            (draggedAppId != null && !occupantDragExited && occupantIds.size >= 2) ||
+                (memberDragExited && occupantIds.isNotEmpty()) ||
+                (externalDragCenter != null && occupantIds.any { id -> id != externalDraggedAppId })
+            )
+    val currentMemberCenter = memberDragCenter
+    val activeHoveredNewRow: DockNewRowTarget? = when {
+        !showNewRowEdgeBars -> null
+        draggedAppId != null -> hoveredNewRow
+        memberDragExited && currentMemberCenter != null -> resolveDockNewRowEdge(
+            point = currentMemberCenter,
+            dockBounds = dockBoundsInRoot,
+            slotCenters = visibleSlotCenters,
+            columns = columns,
+            edgeInsetPx = newRowEdgeInsetPx,
+            outerSlopPx = newRowOuterSlopPx,
+            appListBounds = appListBoundsInRoot,
+            siblingDockBounds = siblingDockBoundsInRoot,
+        )
+        externalDragCenter != null -> resolveDockNewRowEdge(
+            point = externalDragCenter,
+            dockBounds = dockBoundsInRoot,
+            slotCenters = visibleSlotCenters,
+            columns = columns,
+            edgeInsetPx = newRowEdgeInsetPx,
+            outerSlopPx = newRowOuterSlopPx,
+            appListBounds = appListBoundsInRoot,
+            siblingDockBounds = siblingDockBoundsInRoot,
+        )
+        else -> null
+    }
     SectionCard(
-        contentPadding = contentPadding,
+        contentPadding = PaddingValues(0.dp),
         modifier = modifier
             .testTag(tags.cardTag)
             .onGloballyPositioned { coords ->
@@ -2511,6 +2715,25 @@ private fun DockCard(
                 reportDockGeometry()
             },
     ) {
+        // Outer Box keeps the top and bottom edge drop bars strictly inside the
+        // card's existing 16 dp vertical padding, so showing them during a drag
+        // never changes the card's height or shifts the app list. Drawn before
+        // the dock grid so the lifted icon floats cleanly over the edge bars.
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (showNewRowEdgeBars) {
+                DockNewRowEdgeBar(
+                    columns = columns,
+                    hoveredColumn = activeHoveredNewRow?.takeIf { it.edge == DockNewRowEdge.Top }?.column,
+                    barTag = tags.newRowTopBarTag,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+                DockNewRowEdgeBar(
+                    columns = columns,
+                    hoveredColumn = activeHoveredNewRow?.takeIf { it.edge == DockNewRowEdge.Bottom }?.column,
+                    barTag = tags.newRowBottomBarTag,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
         // The dock grid and the open-folder grid share one Box so the card keeps
         // the dock's exact footprint when a folder opens — the folder takes the
         // dock's place with no reflow of anything else on screen. The dock grid
@@ -2520,6 +2743,7 @@ private fun DockCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(contentPadding)
                 .then(
                     if (minHeight != null) {
                         Modifier.heightIn(min = (minHeight - (SECTION_CARD_PADDING_DP * 2).dp).coerceAtLeast(0.dp))
@@ -2604,6 +2828,7 @@ private fun DockCard(
                             dockIconSizeDp = dockIconSizeDp,
                             dockLayout = dockLayout,
                             isDragged = draggedAppId == app.id,
+                            isFloating = draggedAppId == app.id && (occupantDragExited || hoveredNewRow != null),
                             isMergeTarget = hoveredMergeTargetId == app.id,
                             dragOffset = if (draggedAppId == app.id) dragOffset else Offset.Zero,
                             modifier = Modifier.weight(1f),
@@ -2701,6 +2926,7 @@ private fun DockCard(
                     onClose = {
                         openFolderId = null
                         memberDragExited = false
+                        memberDragCenter = null
                     },
                     onLaunchApp = { app ->
                         openFolderId = null
@@ -2720,13 +2946,20 @@ private fun DockCard(
                         onReorderFolderMember(inPlaceFolder.id, appId, targetMemberId)
                     },
                     onMemberDragStateChanged = { armed -> latestOnDragStateChanged(armed) },
+                    onMemberDragActiveChanged = { active -> latestOnDragActiveChanged(active) },
                     dockBoundsInRoot = dockBoundsInRoot,
                     dockSlotCenters = slotCenters,
                     dockRowCount = rowCount,
                     dockColumnCount = columns,
                     occupantByPosition = occupantByPosition,
-                    onMemberDragExitedChanged = { exited -> memberDragExited = exited },
-                    onMemberDragFloat = onFolderMemberDragFloat,
+                    onMemberDragExitedChanged = { exited ->
+                        memberDragExited = exited
+                        if (!exited) memberDragCenter = null
+                    },
+                    onMemberDragFloat = { app, center ->
+                        memberDragCenter = if (app != null) center else null
+                        onFolderMemberDragFloat(app, center)
+                    },
                     onMoveMemberToDock = { appId, row, column ->
                         onMoveFolderMemberToDock(inPlaceFolder.id, appId, row, column)
                     },
@@ -2735,8 +2968,13 @@ private fun DockCard(
                     },
                     onUndockMember = { appId -> onUndockFromFolder(inPlaceFolder.id, appId) },
                     companionDropTarget = companionDropTarget,
+                    newRowEdgeInsetPx = if (reorderEnabled) newRowEdgeInsetPx else 0f,
+                    newRowOuterSlopPx = if (reorderEnabled) newRowOuterSlopPx else 0f,
+                    appListBoundsInRoot = appListBoundsInRoot,
+                    siblingDockBoundsInRoot = siblingDockBoundsInRoot,
                 )
             }
+        }
         }
     }
 }
@@ -3121,6 +3359,7 @@ internal fun DockFolderInPlace(
     onUninstallApp: (InstalledApp) -> Unit,
     onReorderFolderMember: (appId: String, targetMemberId: String) -> Unit = { _, _ -> },
     onMemberDragStateChanged: (Boolean) -> Unit = {},
+    onMemberDragActiveChanged: (Boolean) -> Unit = {},
     dockBoundsInRoot: Rect? = null,
     dockSlotCenters: Map<DockPosition, Offset> = emptyMap(),
     // Live extent of the dock's slot lattice; slots outside it are stale
@@ -3136,6 +3375,10 @@ internal fun DockFolderInPlace(
     // The other half of the same dock under "Both sides" (see
     // [DockCard]'s companionDropTarget); null otherwise.
     companionDropTarget: DockDropTarget? = null,
+    newRowEdgeInsetPx: Float = 0f,
+    newRowOuterSlopPx: Float = 0f,
+    appListBoundsInRoot: Rect? = null,
+    siblingDockBoundsInRoot: Rect? = null,
     modifier: Modifier = Modifier,
 ) {
     // Only on the page on top: beneath Settings opening over it, Back is Settings'.
@@ -3201,6 +3444,7 @@ internal fun DockFolderInPlace(
                 onUninstallApp = onUninstallApp,
                 onReorderFolderMember = onReorderFolderMember,
                 onMemberDragStateChanged = onMemberDragStateChanged,
+                onMemberDragActiveChanged = onMemberDragActiveChanged,
                 dockBoundsInRoot = dockBoundsInRoot,
                 dockSlotCenters = dockSlotCenters,
                 dockRowCount = dockRowCount,
@@ -3212,6 +3456,10 @@ internal fun DockFolderInPlace(
                 onMergeMemberInto = onMergeMemberInto,
                 onUndockMember = onUndockMember,
                 companionDropTarget = companionDropTarget,
+                newRowEdgeInsetPx = newRowEdgeInsetPx,
+                newRowOuterSlopPx = newRowOuterSlopPx,
+                appListBoundsInRoot = appListBoundsInRoot,
+                siblingDockBoundsInRoot = siblingDockBoundsInRoot,
             )
         }
     }
@@ -3267,6 +3515,8 @@ internal fun DockFolderGrid(
     // Latched true while a member long-press is armed so the Home carousel stops
     // claiming the same horizontal motion (see [DockFolderMemberTile]).
     onMemberDragStateChanged: (Boolean) -> Unit = {},
+    // True only while an actual member drag past touch slop is in flight.
+    onMemberDragActiveChanged: (Boolean) -> Unit = {},
     // --- Drag a member out of the folder onto the dock / app list. ---
     // The hosting dock card's bounds and its live slot lattice / occupancy, used
     // to detect when the drag leaves the folder and to resolve the drop. The
@@ -3294,6 +3544,10 @@ internal fun DockFolderGrid(
     onUndockMember: (appId: String) -> Unit = {},
     // The other half of the same dock under "Both sides"; null otherwise.
     companionDropTarget: DockDropTarget? = null,
+    newRowEdgeInsetPx: Float = 0f,
+    newRowOuterSlopPx: Float = 0f,
+    appListBoundsInRoot: Rect? = null,
+    siblingDockBoundsInRoot: Rect? = null,
 ) {
     val columns = dockIconCount.coerceAtLeast(1)
 
@@ -3323,11 +3577,20 @@ internal fun DockFolderGrid(
     val latestOnMergeMemberInto by rememberUpdatedState(onMergeMemberInto)
     val latestOnUndockMember by rememberUpdatedState(onUndockMember)
     val latestCompanionDropTarget by rememberUpdatedState(companionDropTarget)
+    val latestNewRowEdgeInsetPx by rememberUpdatedState(newRowEdgeInsetPx)
+    val latestNewRowOuterSlopPx by rememberUpdatedState(newRowOuterSlopPx)
+    val latestAppListBounds by rememberUpdatedState(appListBoundsInRoot)
+    val latestSiblingDockBounds by rememberUpdatedState(siblingDockBoundsInRoot)
     val latestOnClose by rememberUpdatedState(onClose)
+    val latestOnMemberDragActiveChanged by rememberUpdatedState(onMemberDragActiveChanged)
+    DisposableEffect(Unit) {
+        onDispose { latestOnMemberDragActiveChanged(false) }
+    }
     val onMemberDragStart: (String) -> Unit = { id ->
         draggedMemberId = id
         dragOffset = Offset.Zero
         memberDragExited = false
+        latestOnMemberDragActiveChanged(true)
     }
     val onMemberDrag: (String, Offset) -> Unit = { id, delta ->
         if (memberDragExited) {
@@ -3387,9 +3650,19 @@ internal fun DockFolderGrid(
                 val target = resolveDockDropWithCompanion(
                     dropCenter = center,
                     sourceFolderId = folder.id,
-                    own = DockDropTarget(latestDockBounds, liveDockCenters, latestOccupantByPosition),
+                    own = DockDropTarget(
+                        bounds = latestDockBounds,
+                        slotCenters = liveDockCenters,
+                        occupants = latestOccupantByPosition,
+                        rowCount = latestDockRowCount,
+                        columnCount = latestDockColumnCount,
+                    ),
                     companion = latestCompanionDropTarget,
                     mergeRadiusPx = mergeRadiusPx,
+                    newRowEdgeInsetPx = latestNewRowEdgeInsetPx,
+                    newRowOuterSlopPx = latestNewRowOuterSlopPx,
+                    appListBounds = latestAppListBounds,
+                    siblingDockBounds = latestSiblingDockBounds,
                 )
                 when (target) {
                     FolderMemberDropTarget.KeepInFolder -> {}
@@ -3406,6 +3679,7 @@ internal fun DockFolderGrid(
         draggedMemberId = null
         dragOffset = Offset.Zero
         memberDragExited = false
+        latestOnMemberDragActiveChanged(false)
     }
 
     Column(
@@ -4123,7 +4397,166 @@ internal data class DockDropTarget(
     val bounds: Rect?,
     val slotCenters: Map<DockPosition, Offset>,
     val occupants: Map<DockPosition, String>,
+    val rowCount: Int = 0,
+    val columnCount: Int = 0,
 )
+
+/** Which rim of a dock card a drag is hovering to create a new row. */
+internal enum class DockNewRowEdge {
+    Top,
+    Bottom,
+}
+
+/**
+ * Target for dropping an icon onto a dock card's top or bottom edge drop bar
+ * to create a new row at [column] (above row 0 for [DockNewRowEdge.Top], or
+ * below the last row for [DockNewRowEdge.Bottom]).
+ */
+internal data class DockNewRowTarget(
+    val edge: DockNewRowEdge,
+    val column: Int,
+)
+
+// Depth inside a dock card's top and bottom borders that maps to the new-row
+// edge drop bar. Just past SectionCard's 16 dp padding so it stays clear of
+// every icon's merge circle across all supported column counts (4–8 icons/row).
+internal const val DOCK_NEW_ROW_EDGE_INSET_DP = 18
+
+// Forgiving overshoot outside a dock card's top/bottom border on sides that do
+// not enter the app list or a sibling dock card (e.g. pulling below a
+// bottom-placed dock without reaching Android's gesture navigation bar).
+internal const val DOCK_NEW_ROW_EDGE_OUTER_SLOP_DP = 20
+
+// Visual geometry for the segmented new-row edge drop bar. Centered inside
+// SectionCard's 16 dp vertical padding (4 dp + 8 dp + 4 dp = 16 dp) so showing
+// the bar during a drag never changes the dock card's height.
+private const val DOCK_NEW_ROW_BAR_HEIGHT_DP = 8
+private const val DOCK_NEW_ROW_BAR_VERTICAL_INSET_DP = 4
+private const val DOCK_NEW_ROW_BAR_CORNER_RADIUS_DP = 4
+
+/**
+ * Resolves whether [point] (in root coordinates) sits in a dock card's top or
+ * bottom new-row edge drop zone, and if so which [column] it targets.
+ *
+ * Inside [dockBounds], the top and bottom strips extend [edgeInsetPx] inward
+ * from the card's top and bottom edges (clamped halfway to the nearest row
+ * center so a compact dock can never steal an icon's center). On a side that
+ * does not enter [appListBounds] or [siblingDockBounds], the strip also extends
+ * [outerSlopPx] outside the card so a small overshoot toward the screen margin
+ * still lands the new row; entering [appListBounds] immediately exits the edge
+ * zone so drag-to-undock always wins.
+ */
+internal fun resolveDockNewRowEdge(
+    point: Offset,
+    dockBounds: Rect?,
+    slotCenters: Map<DockPosition, Offset>,
+    columns: Int,
+    edgeInsetPx: Float,
+    outerSlopPx: Float = 0f,
+    appListBounds: Rect? = null,
+    siblingDockBounds: Rect? = null,
+): DockNewRowTarget? {
+    if (dockBounds == null || columns <= 0 || edgeInsetPx <= 0f) return null
+    if (point.x < dockBounds.left || point.x > dockBounds.right) return null
+    // Only reject app-list points outside the dock card: on a normal Home
+    // layout the cards never overlap, while during search-time dock reveal's
+    // drop-shelf fallback the revealed dock intentionally floats over the
+    // bottom of the app list.
+    if (!dockBounds.contains(point) && appListBounds?.contains(point) == true) return null
+    if (siblingDockBounds?.contains(point) == true) return null
+
+    val minSlotY = slotCenters.values.minOfOrNull { it.y }
+    val maxSlotY = slotCenters.values.maxOfOrNull { it.y }
+    val topInnerLimit = if (minSlotY != null) {
+        minOf(dockBounds.top + edgeInsetPx, (dockBounds.top + minSlotY) / 2f)
+    } else {
+        dockBounds.top + edgeInsetPx
+    }
+    val bottomInnerLimit = if (maxSlotY != null) {
+        maxOf(dockBounds.bottom - edgeInsetPx, (dockBounds.bottom + maxSlotY) / 2f)
+    } else {
+        dockBounds.bottom - edgeInsetPx
+    }
+    val slop = outerSlopPx.coerceAtLeast(0f)
+    // Partition any gap between adjacent personal and work dock cards at its
+    // midpoint so their outer slops stay strictly disjoint (the visual edge bar
+    // highlight and the actual drop target never disagree).
+    val topSlop = if (siblingDockBounds != null && siblingDockBounds.bottom <= dockBounds.top) {
+        minOf(slop, ((dockBounds.top - siblingDockBounds.bottom) / 2f - 0.5f).coerceAtLeast(0f))
+    } else {
+        slop
+    }
+    val bottomSlop = if (siblingDockBounds != null && siblingDockBounds.top >= dockBounds.bottom) {
+        minOf(slop, (siblingDockBounds.top - dockBounds.bottom) / 2f)
+    } else {
+        slop
+    }
+    val edge = when {
+        point.y in (dockBounds.top - topSlop)..topInnerLimit -> DockNewRowEdge.Top
+        point.y in bottomInnerLimit..(dockBounds.bottom + bottomSlop) -> DockNewRowEdge.Bottom
+        else -> return null
+    }
+
+    val column = slotCenters.entries
+        .filter { (pos, _) -> pos.column in 0 until columns }
+        .minByOrNull { (_, center) -> kotlin.math.abs(center.x - point.x) }
+        ?.key?.column
+        ?: run {
+            val width = dockBounds.width
+            if (width <= 0f) 0 else (((point.x - dockBounds.left) / width) * columns).toInt().coerceIn(0, columns - 1)
+        }
+    return DockNewRowTarget(edge = edge, column = column)
+}
+
+@Composable
+private fun DockNewRowEdgeBar(
+    columns: Int,
+    hoveredColumn: Int?,
+    barTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val active = hoveredColumn != null
+    val idleSegmentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
+    val activeTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    val activeSegmentColor = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = SECTION_CARD_PADDING_DP.dp,
+                vertical = DOCK_NEW_ROW_BAR_VERTICAL_INSET_DP.dp,
+            )
+            .height(DOCK_NEW_ROW_BAR_HEIGHT_DP.dp)
+            .testTag(barTag),
+        horizontalArrangement = Arrangement.spacedBy(DOCK_ITEM_SPACING_DP.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (column in 0 until columns) {
+            val isTarget = hoveredColumn == column
+            val segmentColor = when {
+                isTarget -> activeSegmentColor
+                active -> activeTrackColor
+                else -> idleSegmentColor
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(
+                        color = segmentColor,
+                        shape = RoundedCornerShape(DOCK_NEW_ROW_BAR_CORNER_RADIUS_DP.dp),
+                    )
+                    .then(
+                        if (isTarget) {
+                            Modifier.testTag("$barTag:$column")
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+        }
+    }
+}
 
 /**
  * Drag callbacks an app-list item invokes once it is long-press-dragged. Bundled
@@ -4171,6 +4604,11 @@ internal fun canMergeIntoDockOccupant(
  * the rules. [dockBounds] is the hosting dock card's bounds; [dockSlotCenters] and
  * [occupantByPosition] are the dock's live slot lattice and occupancy (the folder
  * itself appears in both as its `folder:`-prefixed occupant id).
+ *
+ * When [newRowEdgeInsetPx] > 0 and the dock has at least one occupant, releasing
+ * inside the card's top or bottom edge drop bar (or its outer slop away from
+ * [appListBounds] / [siblingDockBounds]) resolves directly to
+ * [FolderMemberDropTarget.DockSlot] with row [DOCK_NEW_TOP_ROW] or [dockRowCount].
  */
 internal fun resolveFolderMemberDrop(
     dropCenter: Offset,
@@ -4179,7 +4617,32 @@ internal fun resolveFolderMemberDrop(
     dockSlotCenters: Map<DockPosition, Offset>,
     occupantByPosition: Map<DockPosition, String>,
     mergeRadiusPx: Float,
+    newRowEdgeInsetPx: Float = 0f,
+    newRowOuterSlopPx: Float = 0f,
+    dockRowCount: Int = 0,
+    dockColumnCount: Int = 0,
+    appListBounds: Rect? = null,
+    siblingDockBounds: Rect? = null,
 ): FolderMemberDropTarget {
+    if (newRowEdgeInsetPx > 0f && dockRowCount > 0 && dockColumnCount > 0 && occupantByPosition.isNotEmpty()) {
+        val edgeTarget = resolveDockNewRowEdge(
+            point = dropCenter,
+            dockBounds = dockBounds,
+            slotCenters = dockSlotCenters,
+            columns = dockColumnCount,
+            edgeInsetPx = newRowEdgeInsetPx,
+            outerSlopPx = newRowOuterSlopPx,
+            appListBounds = appListBounds,
+            siblingDockBounds = siblingDockBounds,
+        )
+        if (edgeTarget != null) {
+            val row = when (edgeTarget.edge) {
+                DockNewRowEdge.Top -> DOCK_NEW_TOP_ROW
+                DockNewRowEdge.Bottom -> dockRowCount
+            }
+            return FolderMemberDropTarget.DockSlot(row, edgeTarget.column)
+        }
+    }
     if (dockBounds == null || !dockBounds.contains(dropCenter)) {
         return FolderMemberDropTarget.Undock
     }
@@ -4208,8 +4671,13 @@ internal fun resolveDockDropWithCompanion(
     own: DockDropTarget,
     companion: DockDropTarget?,
     mergeRadiusPx: Float,
+    newRowEdgeInsetPx: Float = 0f,
+    newRowOuterSlopPx: Float = 0f,
+    appListBounds: Rect? = null,
+    siblingDockBounds: Rect? = null,
 ): FolderMemberDropTarget {
-    val target = if (companion?.bounds?.contains(dropCenter) == true) companion else own
+    val useCompanion = companion != null && companion.bounds?.contains(dropCenter) == true
+    val target = if (useCompanion) companion else own
     return resolveFolderMemberDrop(
         dropCenter = dropCenter,
         sourceFolderId = sourceFolderId,
@@ -4217,6 +4685,12 @@ internal fun resolveDockDropWithCompanion(
         dockSlotCenters = target.slotCenters,
         occupantByPosition = target.occupants,
         mergeRadiusPx = mergeRadiusPx,
+        newRowEdgeInsetPx = if (useCompanion) 0f else newRowEdgeInsetPx,
+        newRowOuterSlopPx = if (useCompanion) 0f else newRowOuterSlopPx,
+        dockRowCount = target.rowCount,
+        dockColumnCount = target.columnCount,
+        appListBounds = appListBounds,
+        siblingDockBounds = siblingDockBounds,
     )
 }
 
@@ -7014,6 +7488,11 @@ private fun DockedAppButton(
     isDragged: Boolean,
     dragOffset: Offset,
     modifier: Modifier = Modifier,
+    // True while the dragged icon is rendered in the top-level
+    // [FolderMemberDragOverlay] (hovering a new-row edge bar or dragged off
+    // the card), so the in-grid tile hides itself without tearing down its
+    // layout slot or gesture coroutine.
+    isFloating: Boolean = false,
     // True while another icon is being dragged onto this one: the slot morphs
     // into a closed-folder preview tile (the existing app shown inside a folder
     // background) so a release here reads as "drop to put these in a folder."
@@ -7088,7 +7567,9 @@ private fun DockedAppButton(
             }
             .zIndex(if (isDragged) 1f else 0f)
             .graphicsLayer {
-                if (isDragged) {
+                if (isFloating) {
+                    alpha = 0f
+                } else if (isDragged) {
                     translationX = dragOffset.x
                     translationY = dragOffset.y
                     scaleX = 1.1f

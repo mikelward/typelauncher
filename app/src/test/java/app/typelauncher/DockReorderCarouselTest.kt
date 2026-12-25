@@ -545,12 +545,14 @@ class DockReorderCarouselTest {
         // Each move overshoots the neighbor's center by well over the swap
         // buffer (0.15 of the slot pitch) so it fires a live swap rather than
         // arming a folder merge — folders are always on, so a drag that merely
-        // settles on a neighbor's center would group instead of reorder.
+        // settles on a neighbor's center would group instead of reorder — while
+        // staying inside row 1 rather than overshooting into the card's bottom
+        // new-row edge drop bar.
         composeRule.onNodeWithTag("$DOCK_APP_TAG:App01").performTouchInput {
             val start = Offset(width / 2f, height / 2f)
             down(start)
             move(longPressMs + 100)
-            moveBy(Offset(0f, 400f))
+            moveBy(Offset(0f, 320f))
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("$DOCK_APP_TAG:App01").performTouchInput {
