@@ -2428,9 +2428,12 @@ private fun DockCard(
     var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var memberDragExited by remember { mutableStateOf(false) }
     var memberDragCenter by remember { mutableStateOf<Offset?>(null) }
-    // Latched once a *loose dock app* is dragged off the dock card (up into the
-    // app list): the reorder/merge stops and a release outside the card undocks
-    // it. Folders never set this — dragging a folder out is not an undock.
+    // True while the dragged occupant is currently outside the dock card (and
+    // outside its top/bottom edge drop bars). Clears automatically if the
+    // finger returns to an edge bar or back onto the dock card, so overshooting
+    // past an edge bar or changing your mind after dragging into the app list
+    // never locks out the rest of the drag. Only loose dock apps undock on
+    // release over the app list (folders never undock).
     var occupantDragExited by remember { mutableStateOf(false) }
     // The folder whose grid is open, or null. Cleared on rotation / recomposition
     // reset like the actions menu, and whenever the launcher returns to a fresh
@@ -2488,81 +2491,89 @@ private fun DockCard(
         latestOnDragActiveChanged(true)
     }
     val onOccupantDrag: (String, Offset) -> Unit = { occupantId, delta ->
-        if (occupantDragExited) {
-            // Off the dock: track the finger raw and float the icon — no reorder.
-            dragOffset += delta
+        val visibleCenters = slotCenters.filterKeys { slot ->
+            slot.row in 0 until rowCount && slot.column in 0 until columns
+        }
+        val currentOrigin = resolvedPositions[occupantId]?.let { position -> slotCenters[position] }
+        val candidateCenter = currentOrigin?.let { it + dragOffset + delta }
+        val edgeTarget = if (reorderEnabled && occupantIds.size >= 2 && candidateCenter != null) {
+            resolveDockNewRowEdge(
+                point = candidateCenter,
+                dockBounds = dockBoundsInRoot,
+                slotCenters = visibleCenters,
+                columns = columns,
+                edgeInsetPx = newRowEdgeInsetPx,
+                outerSlopPx = newRowOuterSlopPx,
+                appListBounds = appListBoundsInRoot,
+                siblingDockBounds = siblingDockBoundsInRoot,
+            )
         } else {
-            val visibleCenters = slotCenters.filterKeys { slot ->
-                slot.row in 0 until rowCount && slot.column in 0 until columns
-            }
-            val currentOrigin = resolvedPositions[occupantId]?.let { position -> slotCenters[position] }
-            val candidateCenter = currentOrigin?.let { it + dragOffset + delta }
-            val edgeTarget = if (reorderEnabled && occupantIds.size >= 2 && candidateCenter != null) {
-                resolveDockNewRowEdge(
-                    point = candidateCenter,
-                    dockBounds = dockBoundsInRoot,
-                    slotCenters = visibleCenters,
-                    columns = columns,
-                    edgeInsetPx = newRowEdgeInsetPx,
-                    outerSlopPx = newRowOuterSlopPx,
-                    appListBounds = appListBoundsInRoot,
-                    siblingDockBounds = siblingDockBoundsInRoot,
-                )
-            } else {
-                null
-            }
-            if (edgeTarget != null) {
-                // Hovering the top/bottom edge drop bar: track the finger cleanly
-                // without swapping or arming a folder merge, and commit the new
-                // row on release.
+            null
+        }
+        val insideDock = candidateCenter != null && dockBoundsInRoot?.contains(candidateCenter) == true
+        if (edgeTarget != null) {
+            // Hovering the top/bottom edge drop bar (including re-entering after
+            // overshooting past the bar or coming back from outside the card):
+            // track the finger cleanly without swapping or arming a folder merge,
+            // and commit the new row on release.
+            occupantDragExited = false
+            dragOffset += delta
+            hoveredNewRow = edgeTarget
+            hoveredMergeTargetId = null
+        } else if (occupantDragExited && !insideDock) {
+            // Still off the dock card and outside both edge bars: track the
+            // finger raw and float the icon — no reorder or merge.
+            dragOffset += delta
+            hoveredNewRow = null
+            hoveredMergeTargetId = null
+        } else {
+            val wasHoveringEdge = hoveredNewRow != null
+            occupantDragExited = false
+            hoveredNewRow = null
+            val draggedApp = dockedApps.firstOrNull { app -> app.id == occupantId }
+            val exitingIntoAppList = draggedApp != null &&
+                candidateCenter != null &&
+                appListBoundsInRoot?.contains(candidateCenter) == true
+            val leavingEdgeOutward = wasHoveringEdge && !insideDock
+            if (exitingIntoAppList || leavingEdgeOutward) {
+                // Crossing out of the dock card (into the app list to undock, or
+                // overshooting past an edge drop bar outward): let the off-card
+                // state latch below without firing a spurious boundary-frame swap.
                 dragOffset += delta
-                hoveredNewRow = edgeTarget
                 hoveredMergeTargetId = null
             } else {
-                hoveredNewRow = null
-                val draggedApp = dockedApps.firstOrNull { app -> app.id == occupantId }
-                val exitingIntoAppList = draggedApp != null &&
-                    candidateCenter != null &&
-                    appListBoundsInRoot?.contains(candidateCenter) == true
-                if (exitingIntoAppList) {
-                    // Crossing out of the dock card into the app list (e.g. up
-                    // from the top edge bar to undock): let occupantDragExited
-                    // latch below without firing a spurious boundary-frame swap.
-                    dragOffset += delta
-                    hoveredMergeTargetId = null
-                } else {
-                    // The slot pitch drives the folder merge/swap thresholds.
-                    val pitch = dockSlotPitch(visibleCenters)
-                    val mergeRadiusPx =
-                        if (pitch.isFinite()) pitch * DOCK_MERGE_CENTER_RADIUS_FRACTION else Float.POSITIVE_INFINITY
-                    val swapBufferPx = if (pitch.isFinite()) pitch * DOCK_SWAP_BUFFER_FRACTION else 0f
-                    handleDockDrag(
-                        delta = delta,
-                        draggedAppId = occupantId,
-                        currentOccupantIds = latestOccupantIds,
-                        currentDockPositions = resolvedPositions,
-                        slotCenters = visibleCenters,
-                        onReorder = latestOnReorderDock,
-                        currentOffset = dragOffset,
-                        setOffset = { dragOffset = it },
-                        mergeEnabled = true,
-                        occupantByPosition = occupantByPosition,
-                        mergeRadiusPx = mergeRadiusPx,
-                        swapBufferPx = swapBufferPx,
-                        onMergeTarget = { hoveredMergeTargetId = it },
-                    )
-                }
+                // The slot pitch drives the folder merge/swap thresholds.
+                val pitch = dockSlotPitch(visibleCenters)
+                val mergeRadiusPx =
+                    if (pitch.isFinite()) pitch * DOCK_MERGE_CENTER_RADIUS_FRACTION else Float.POSITIVE_INFINITY
+                val swapBufferPx = if (pitch.isFinite()) pitch * DOCK_SWAP_BUFFER_FRACTION else 0f
+                handleDockDrag(
+                    delta = delta,
+                    draggedAppId = occupantId,
+                    currentOccupantIds = latestOccupantIds,
+                    currentDockPositions = resolvedPositions,
+                    slotCenters = visibleCenters,
+                    onReorder = latestOnReorderDock,
+                    currentOffset = dragOffset,
+                    setOffset = { dragOffset = it },
+                    mergeEnabled = true,
+                    occupantByPosition = occupantByPosition,
+                    mergeRadiusPx = mergeRadiusPx,
+                    swapBufferPx = swapBufferPx,
+                    onMergeTarget = { hoveredMergeTargetId = it },
+                )
             }
         }
         // A loose dock app dragged off the card (to undock) or onto a top/bottom
         // new-row edge bar lifts into the top-level floating overlay so neither
         // the dock's scroll container nor the card's rounded border clips it.
-        // Folders stay in-grid (and never undock).
+        // Folders stay in-grid (and never undock), though both track off-card
+        // state so overshooting an edge bar never fires a spurious swap.
         val origin = resolvedPositions[occupantId]?.let { position -> slotCenters[position] }
         if (origin != null) {
             val center = origin + dragOffset
             val draggedApp = dockedApps.firstOrNull { app -> app.id == occupantId }
-            if (!occupantDragExited && hoveredNewRow == null && draggedApp != null &&
+            if (!occupantDragExited && hoveredNewRow == null &&
                 dockBoundsInRoot?.contains(center) == false
             ) {
                 occupantDragExited = true
@@ -2676,7 +2687,7 @@ private fun DockCard(
     val showNewRowEdgeBars = reorderEnabled &&
         (inPlaceFolder == null || memberDragExited) &&
         (
-            (draggedAppId != null && !occupantDragExited && occupantIds.size >= 2) ||
+            (draggedAppId != null && occupantIds.size >= 2) ||
                 (memberDragExited && occupantIds.isNotEmpty()) ||
                 (externalDragCenter != null && occupantIds.any { id -> id != externalDraggedAppId })
             )

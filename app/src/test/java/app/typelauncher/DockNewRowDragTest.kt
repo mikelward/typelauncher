@@ -757,4 +757,133 @@ class DockNewRowDragTest {
         assertEquals(memberA.id, moves.single().first)
         assertEquals(1, moves.single().second)
     }
+
+    @Test
+    fun overshootingBottomEdgeBarAndReturning_rearmsDropZoneWithoutSwapping() {
+        val docked = (1..4).map { fakeApp("App0$it").copy(isDocked = true) }
+        val reorders = mutableListOf<Triple<String, Int, Int>>()
+        setLauncher(
+            docked = docked,
+            keyboardReservation = KeyboardReservation(bottomPx = 900),
+            onReorderDock = { id, row, col -> reorders += Triple(id, row, col) },
+        )
+
+        val dockBounds = composeRule.onNodeWithTag(DOCK_CARD_TAG).fetchSemanticsNode().boundsInRoot
+        val app1Bounds = composeRule.onNodeWithTag("$DOCK_APP_TAG:App01").fetchSemanticsNode().boundsInRoot
+        val app3Bounds = composeRule.onNodeWithTag("$DOCK_APP_TAG:App03").fetchSemanticsNode().boundsInRoot
+        val longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
+
+        val barY = dockBounds.bottom - 10f
+        val overshootY = dockBounds.bottom + 140f
+
+        // Drag App01 onto bottom edge bar col 2, then overshoot well past outer slop.
+        composeRule.onNodeWithTag("$DOCK_APP_TAG:App01").performTouchInput {
+            down(Offset(width / 2f, height / 2f))
+            move(longPressMs + 100)
+            moveBy(Offset(app3Bounds.center.x - app1Bounds.center.x, barY - app1Bounds.center.y))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("$DOCK_NEW_ROW_BOTTOM_BAR_TAG:2").assertExists()
+
+        composeRule.onNodeWithTag("$DOCK_APP_TAG:App01").performTouchInput {
+            moveBy(Offset(0f, overshootY - barY))
+        }
+        composeRule.waitForIdle()
+        // Edge bars remain visible (unhighlighted) and overshooting did not fire a swap.
+        composeRule.onNodeWithTag(DOCK_NEW_ROW_BOTTOM_BAR_TAG).assertExists()
+        composeRule.onNodeWithTag("$DOCK_NEW_ROW_BOTTOM_BAR_TAG:2").assertDoesNotExist()
+        assertTrue("overshooting past edge bar must not swap occupants", reorders.isEmpty())
+
+        // Pull back onto bottom edge bar col 2 -> highlight returns and release commits new row.
+        composeRule.onNodeWithTag("$DOCK_APP_TAG:App01").performTouchInput {
+            moveBy(Offset(0f, barY - overshootY))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("$DOCK_NEW_ROW_BOTTOM_BAR_TAG:2").assertExists()
+
+        composeRule.onNodeWithTag("$DOCK_APP_TAG:App01").performTouchInput { up() }
+        composeRule.waitForIdle()
+        assertEquals(listOf(Triple(docked[0].id, 1, 2)), reorders)
+    }
+
+    @Test
+    fun draggingOutToAppListAndReturningToDock_rearmsEdgeDropZoneWithoutUndocking() {
+        val docked = (1..4).map { fakeApp("App0$it").copy(isDocked = true) }
+        val reorders = mutableListOf<Triple<String, Int, Int>>()
+        val undocked = mutableListOf<String>()
+        setLauncher(
+            docked = docked,
+            listApps = listOf(fakeApp("List01")),
+            onReorderDock = { id, row, col -> reorders += Triple(id, row, col) },
+            onToggleDock = { app, _ -> undocked += app.id },
+        )
+
+        val dockBounds = composeRule.onNodeWithTag(DOCK_CARD_TAG).fetchSemanticsNode().boundsInRoot
+        val appsBounds = composeRule.onNodeWithTag(APPS_CARD_TAG).fetchSemanticsNode().boundsInRoot
+        val app1Bounds = composeRule.onNodeWithTag("$DOCK_APP_TAG:App01").fetchSemanticsNode().boundsInRoot
+        val longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
+
+        val barY = dockBounds.bottom - 10f
+
+        // Drag up into the app list, return back to the dock center, then move to the bottom edge bar.
+        composeRule.onNodeWithTag("$DOCK_APP_TAG:App01").performTouchInput {
+            down(Offset(width / 2f, height / 2f))
+            move(longPressMs + 100)
+            moveBy(Offset(0f, appsBounds.center.y - app1Bounds.center.y))
+            moveBy(Offset(0f, app1Bounds.center.y - appsBounds.center.y))
+            moveBy(Offset(0f, barY - app1Bounds.center.y))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("$DOCK_NEW_ROW_BOTTOM_BAR_TAG:0").assertExists()
+
+        composeRule.onNodeWithTag("$DOCK_APP_TAG:App01").performTouchInput { up() }
+        composeRule.waitForIdle()
+        assertEquals(listOf(Triple(docked[0].id, 1, 0)), reorders)
+        assertTrue("returning to dock must not undock", undocked.isEmpty())
+    }
+
+    @Test
+    fun overshootingFolderDragPastEdgeBar_doesNotSwapAndRearmsOnReturn() {
+        val loose1 = fakeApp("Loose01").copy(isDocked = true)
+        val loose2 = fakeApp("Loose02").copy(isDocked = true)
+        val memberA = fakeApp("MemberA").copy(isInFolder = true)
+        val memberB = fakeApp("MemberB").copy(isInFolder = true)
+        val folder = ResolvedDockFolder(id = "folder:1", name = null, members = listOf(memberA, memberB))
+        val reorders = mutableListOf<Triple<String, Int, Int>>()
+        setLauncher(
+            docked = listOf(loose1, loose2),
+            dockFolders = listOf(folder),
+            dockPositions = mapOf(
+                folder.id to DockPosition(0, 0),
+                loose1.id to DockPosition(0, 1),
+                loose2.id to DockPosition(0, 2),
+            ),
+            keyboardReservation = KeyboardReservation(bottomPx = 900),
+            onReorderDock = { id, row, col -> reorders += Triple(id, row, col) },
+        )
+
+        val dockBounds = composeRule.onNodeWithTag(DOCK_CARD_TAG).fetchSemanticsNode().boundsInRoot
+        val folderBounds = composeRule.onNodeWithTag("$DOCK_FOLDER_TAG:${folder.id}").fetchSemanticsNode().boundsInRoot
+        val col2Bounds = composeRule.onNodeWithTag("$DOCK_APP_TAG:Loose02").fetchSemanticsNode().boundsInRoot
+        val longPressMs = ViewConfiguration.getLongPressTimeout().toLong()
+
+        val barY = dockBounds.bottom - 10f
+        val overshootY = dockBounds.bottom + 140f
+
+        composeRule.onNodeWithTag("$DOCK_FOLDER_TAG:${folder.id}").performTouchInput {
+            down(Offset(width / 2f, height / 2f))
+            move(longPressMs + 100)
+            moveBy(Offset(col2Bounds.center.x - folderBounds.center.x, barY - folderBounds.center.y))
+            moveBy(Offset(0f, overshootY - barY))
+            moveBy(Offset(0f, 15f))
+            moveBy(Offset(0f, barY - (overshootY + 15f)))
+        }
+        composeRule.waitForIdle()
+        assertTrue("folder overshoot must not fire a spurious swap", reorders.isEmpty())
+        composeRule.onNodeWithTag("$DOCK_NEW_ROW_BOTTOM_BAR_TAG:2").assertExists()
+
+        composeRule.onNodeWithTag("$DOCK_FOLDER_TAG:${folder.id}").performTouchInput { up() }
+        composeRule.waitForIdle()
+        assertEquals(listOf(Triple(folder.id, 1, 2)), reorders)
+    }
 }
