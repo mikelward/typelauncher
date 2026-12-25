@@ -3426,6 +3426,47 @@ class MainActivityRobolectricScreenshotTest {
         saveScreenshot("compose_dock_sparse_grid_robolectric.png")
     }
 
+    @Test
+    fun screenshot_dockNewRowEdgeBar_highlightsHoveredColumn() {
+        val viewModel = composeRule.activity.viewModel
+        viewModel.setDockVisibleIconCount(4)
+        val docked = viewModel.uiState.value.filteredApps.take(4)
+        docked.forEach { app -> viewModel.toggleDock(app, maxDockedApps = 1) }
+        composeRule.waitForIdle()
+
+        val first = docked.first()
+        val third = docked[2]
+        val dockBounds = composeRule.onNodeWithTag(DOCK_CARD_TAG).fetchSemanticsNode().boundsInRoot
+        val firstBounds = composeRule
+            .onNodeWithTag("$DOCK_APP_TAG:${first.displayName}")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val thirdBounds = composeRule
+            .onNodeWithTag("$DOCK_APP_TAG:${third.displayName}")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val longPressMs = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+
+        composeRule.onNodeWithTag("$DOCK_APP_TAG:${first.displayName}").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width / 2f, height / 2f))
+            move(longPressMs + 100)
+            moveBy(
+                androidx.compose.ui.geometry.Offset(
+                    thirdBounds.center.x - firstBounds.center.x,
+                    (dockBounds.bottom - 10f) - firstBounds.center.y,
+                ),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(DOCK_NEW_ROW_TOP_BAR_TAG).assertExists()
+        composeRule.onNodeWithTag("$DOCK_NEW_ROW_BOTTOM_BAR_TAG:2").assertExists()
+
+        saveScreenshot("compose_dock_new_row_edge_bar_robolectric.png")
+
+        composeRule.onNodeWithTag("$DOCK_APP_TAG:${first.displayName}").performTouchInput { cancel() }
+        composeRule.waitForIdle()
+    }
+
     // Regression-shaped invariant: the home layout reserves at least two
     // rows of the apps list above the dock no matter how many apps are
     // docked, so a heavy dock collection cannot starve the app list.

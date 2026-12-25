@@ -3947,17 +3947,52 @@ internal class LauncherViewModel(
         return apps.mapTo(HashSet()) { it.id }.apply { folders.mapTo(this) { it.id } }
     }
 
+    /**
+     * Resolve a shown-grid [row] target against [store] (before any preceding
+     * dock/remove mutation changes which rows are visible) and apply it once
+     * [appId] is a top-level occupant in [store]. [DOCK_NEW_TOP_ROW] inserts a
+     * new row above the first shown row; any row past the last shown row appends
+     * a new row below the last kept row.
+     */
+    private fun resolveShownRowAction(
+        store: DockedAppStore,
+        shownIds: Set<String>,
+        row: Int,
+        columns: Int,
+    ): Pair<Boolean, Int> =
+        if (row == DOCK_NEW_TOP_ROW) {
+            true to store.keptRow(0, shownIds, columns)
+        } else {
+            false to store.keptRow(row, shownIds, columns)
+        }
+
+    private fun applyShownRowMove(
+        store: DockedAppStore,
+        appId: String,
+        insertAbove: Boolean,
+        keptRow: Int,
+        column: Int,
+        columns: Int,
+        sortOrder: AppListSortOrder,
+    ) {
+        if (insertAbove) {
+            store.insertRowAbove(appId, keptRow, column, columns, sortOrder)
+        } else {
+            store.move(appId, keptRow, column, columns, sortOrder)
+        }
+    }
+
     fun reorderDockedApps(appId: String, row: Int, column: Int) {
         val state = _uiState.value
         LauncherDebugLog.event("reorderDockedApps appId=%s row=%s column=%s", appId, row, column)
         val columns = deviceRenderableDockIconCount(state.dockIconSizeDp)
-        dockedAppStore.move(
-            appId = appId,
-            row = dockedAppStore.keptRow(row, state.shownOccupantIds(dockedAppStore), columns),
-            column = column,
-            columnCount = columns,
-            sortOrder = state.appListSortOrder,
+        val (insertAbove, keptRow) = resolveShownRowAction(
+            dockedAppStore,
+            state.shownOccupantIds(dockedAppStore),
+            row,
+            columns,
         )
+        applyShownRowMove(dockedAppStore, appId, insertAbove, keptRow, column, columns, state.appListSortOrder)
         refreshLists()
         logState("reorderDockedApps")
     }
@@ -3989,9 +4024,9 @@ internal class LauncherViewModel(
         LauncherDebugLog.event("%s appId=%s row=%s column=%s", tag, appId, row, column)
         val columns = deviceRenderableDockIconCount(state.dockIconSizeDp)
         // Before docking, which can bring a row back into sight.
-        val keptRow = store.keptRow(row, state.shownOccupantIds(store), columns)
+        val (insertAbove, keptRow) = resolveShownRowAction(store, state.shownOccupantIds(store), row, columns)
         store.dock(appId, columns)
-        store.move(appId, keptRow, column, columns, state.appListSortOrder)
+        applyShownRowMove(store, appId, insertAbove, keptRow, column, columns, state.appListSortOrder)
         refreshLists()
         logState(tag)
     }
@@ -4062,13 +4097,13 @@ internal class LauncherViewModel(
         val state = _uiState.value
         LauncherDebugLog.event("reorderWorkDockedApps appId=%s row=%s column=%s", appId, row, column)
         val columns = deviceRenderableDockIconCount(state.dockIconSizeDp)
-        workDockedAppStore.move(
-            appId = appId,
-            row = workDockedAppStore.keptRow(row, state.shownOccupantIds(workDockedAppStore), columns),
-            column = column,
-            columnCount = columns,
-            sortOrder = state.appListSortOrder,
+        val (insertAbove, keptRow) = resolveShownRowAction(
+            workDockedAppStore,
+            state.shownOccupantIds(workDockedAppStore),
+            row,
+            columns,
         )
+        applyShownRowMove(workDockedAppStore, appId, insertAbove, keptRow, column, columns, state.appListSortOrder)
         refreshLists()
         logState("reorderWorkDockedApps")
     }
@@ -4180,9 +4215,9 @@ internal class LauncherViewModel(
         val state = _uiState.value
         val columns = deviceRenderableDockIconCount(state.dockIconSizeDp)
         val store = folderStoreFor(folderId)
-        val keptRow = store.keptRow(row, state.shownOccupantIds(store), columns)
+        val (insertAbove, keptRow) = resolveShownRowAction(store, state.shownOccupantIds(store), row, columns)
         store.removeFromFolder(folderId, appId, columns)
-        store.move(appId, keptRow, column, columns, state.appListSortOrder)
+        applyShownRowMove(store, appId, insertAbove, keptRow, column, columns, state.appListSortOrder)
         refreshLists()
         logState("moveDockFolderMemberToDock")
     }
