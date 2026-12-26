@@ -150,6 +150,66 @@ class MainActivityKioskLockTest {
     }
 
     @Test
+    fun aDisplayFoundUnlockedLocksAgain() {
+        // Bug report, 2026-12-26: up for hours, and the hold stepped straight
+        // out with no unlock. Android had reported no unlock to step out on.
+        withActivity { activity ->
+            showLockedDisplay(activity)
+            setLocked(false)
+
+            idleFor(KIOSK_LOCK_CHECK_MS + KIOSK_UNLOCK_SETTLE_MS + 1_000)
+
+            assertTrue(keyguard.isDeviceLocked)
+            assertTrue(activity.viewModel.uiState.value.isKioskDisplayShowing)
+        }
+    }
+
+    @Test
+    fun aLockThatNeverHoldsIsRetriedLessAndLessOften() {
+        // Each lock blinks the screen off and on.
+        withActivity { activity ->
+            showLockedDisplay(activity)
+            setLocked(false)
+            idleFor(KIOSK_LOCK_CHECK_MS + KIOSK_UNLOCK_SETTLE_MS + 1_000)
+            setLocked(false)
+
+            idleFor(KIOSK_LOCK_CHECK_MS + KIOSK_UNLOCK_SETTLE_MS + 1_000)
+            assertFalse("not after another minute", keyguard.isDeviceLocked)
+            idleFor(KIOSK_LOCK_CHECK_MS)
+            assertTrue("after two", keyguard.isDeviceLocked)
+        }
+    }
+
+    @Test
+    fun anUnlockReportedJustAfterTheCheckStillStepsOut() {
+        withActivity { activity ->
+            showLockedDisplay(activity)
+            idleFor(KIOSK_LOCK_CHECK_MS - 500)
+            setLocked(false)
+            idleFor(1_000)
+
+            unlock(activity)
+            idleFor(KIOSK_UNLOCK_SETTLE_MS + 1_000)
+
+            assertTrue(activity.viewModel.uiState.value.isKioskSteppedOutHome)
+            assertFalse(keyguard.isDeviceLocked)
+        }
+    }
+
+    @Test
+    fun anAppInFrontOfAnUnlockedDisplayIsNotInterrupted() {
+        withActivity { controller, activity ->
+            showLockedDisplay(activity)
+            setLocked(false)
+            controller.pause()
+
+            idleFor(KIOSK_LOCK_CHECK_MS * 2)
+
+            assertFalse(keyguard.isDeviceLocked)
+        }
+    }
+
+    @Test
     fun aQuietMinuteOnTheSteppedOutHomeLocksAgain() {
         withActivity { activity ->
             showLockedDisplay(activity)
@@ -653,9 +713,14 @@ class MainActivityKioskLockTest {
         assertTrue(activity.viewModel.uiState.value.isKioskDisplayShowing)
     }
 
+    private fun setLocked(locked: Boolean) {
+        shadowOf(keyguard).setIsDeviceLocked(locked)
+        shadowOf(keyguard).setKeyguardLocked(locked)
+    }
+
     /** What the system does when the hold's unlock (or a fingerprint) succeeds. */
     private fun unlock(activity: MainActivity) {
-        shadowOf(keyguard).setIsDeviceLocked(false)
+        setLocked(false)
         activity.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT).setPackage(activity.packageName))
         idle()
         assertTrue(activity.viewModel.uiState.value.isKioskSteppedOutHome)
