@@ -14,6 +14,28 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
+/**
+ * How often the showing display checks that the device is still locked: a
+ * minute, doubling up to [KIOSK_LOCK_CHECK_MAX_MS] each time it has to lock
+ * again, since each lock blinks the screen and one that never holds must not
+ * do that every minute.
+ */
+internal const val KIOSK_LOCK_CHECK_MS = 60_000L
+internal const val KIOSK_LOCK_CHECK_MAX_MS = 60 * 60_000L
+
+/**
+ * A device found unlocked is looked at again after this long before it's
+ * locked: an unlock in progress reads as unlocked just before Android reports
+ * it and the display steps out.
+ */
+internal const val KIOSK_UNLOCK_SETTLE_MS = 2_000L
+
+/**
+ * What locked and unlocked the device in kiosk mode, kept apart from the debug
+ * log for bug reports: the display's routine lines push these out within hours.
+ */
+internal val kioskLockEvents = AppListEventLog()
+
 /** What [KioskLock.lock] did, for the debug log. */
 internal enum class KioskLockResult {
     /** Locked, and the screen woken back up if it was on. */
@@ -67,6 +89,15 @@ internal class KioskLock(
     fun hasScreenLock(): Boolean = appContext.getSystemService(KeyguardManager::class.java)
         ?.isDeviceSecure == true
 
+    /**
+     * Whether the lock screen is really up and wants the PIN, pattern or
+     * password. Both are asked: the hold steps straight out when the lock
+     * screen isn't up, whatever Android says about the device being locked.
+     */
+    @WorkerThread
+    fun isLocked(): Boolean = appContext.getSystemService(KeyguardManager::class.java)
+        ?.let { it.isDeviceLocked && it.isKeyguardLocked } == true
+
     /** The system screen that asks the user to let kiosk mode lock the device. */
     fun grantIntent(): Intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
         .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
@@ -86,7 +117,7 @@ internal class KioskLock(
         val keyguard = appContext.getSystemService(KeyguardManager::class.java)
         // With no PIN, pattern or password, lockNow() only turns the screen off.
         if (keyguard == null || !keyguard.isDeviceSecure) return KioskLockResult.NoScreenLock
-        if (keyguard.isDeviceLocked) return KioskLockResult.AlreadyLocked
+        if (isLocked()) return KioskLockResult.AlreadyLocked
         val power = appContext.getSystemService(PowerManager::class.java)
         val screenWasOn = power?.isInteractive == true
         // The screen-off this lock causes is its own: marked before the lock,

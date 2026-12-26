@@ -128,14 +128,17 @@ class BugReportPayloadTest {
             dockedAppIds = (0 until 2_000).map { "0:com.example.package$it/.LaunchActivity" },
             widgetPages = listOf(emptyList()),
             log = { budget -> logBudget = budget; listOf("11-04 09:00:01.000 D TypeLauncherDebug: current hello") },
+            appListChanges = (0 until 200).map { "change-$it " + "y".repeat(100) },
+            kioskLockChanges = (0 until 200).map { "lock-$it " + "z".repeat(100) },
         )
 
         assertTrue("the settings section is truncated", payload.contains("details truncated"))
         assertTrue("the log survives", payload.contains("current hello"))
         // The log's budget still holds a whole process-exit batch with room for
-        // recent lines: a smaller one would drop the oldest exits, which are
+        // the launcher's own pinned lines (800) and recent ones (500), with both
+        // histories full: a smaller one would drop the oldest exits, which are
         // what explains how the last run ended.
-        assertTrue("budget $logBudget", logBudget > ProcessExits.maxBatchChars())
+        assertTrue("budget $logBudget", logBudget >= ProcessExits.maxBatchChars() + 1_300)
         assertTrue("fits the app's share", payload.length <= DebugReport.APP_SECTION_CHARS)
     }
 
@@ -198,6 +201,7 @@ class BugReportPayloadTest {
             widgetPages = listOf(emptyList()),
             log = fixedLog((0 until 300).map { "line-$it " + "x".repeat(600) }),
             appListChanges = (0 until 200).map { "change-$it " + "y".repeat(100) },
+            kioskLockChanges = (0 until 200).map { "lock-$it " + "z".repeat(100) },
         )
 
         // Within the app's share, so the library never has to cut it from the
@@ -307,6 +311,16 @@ class BugReportPayloadTest {
     }
 
     @Test
+    fun theKioskLockHistoryGetsItsOwnSectionAheadOfTheLog() {
+        val payload = basePayload(kioskLockChanges = listOf("display showing: Locked"))
+
+        val section = payload.indexOf("--- Kiosk lock (1, newest last) ---\ndisplay showing: Locked")
+        assertTrue(section >= 0)
+        assertTrue("ahead of the log", section < payload.indexOf("--- Log ("))
+        assertTrue("left out when kiosk mode never locked", !basePayload().contains("Kiosk lock ("))
+    }
+
+    @Test
     fun anEmptyAppListHistorySaysSo() {
         assertTrue(basePayload().contains("(none since the launcher started)"))
     }
@@ -329,6 +343,7 @@ class BugReportPayloadTest {
         otherSettings: List<Pair<String, String>> = emptyList(),
         homeWidgetIds: List<Int> = emptyList(),
         appListChanges: List<String> = emptyList(),
+        kioskLockChanges: List<String> = emptyList(),
     ): String = buildBugReportPayload(
         nowMillis = 1_700_000_000_000L,
         versionName = "1.0",
@@ -354,6 +369,7 @@ class BugReportPayloadTest {
         otherSettings = otherSettings,
         homeWidgetIds = homeWidgetIds,
         appListChanges = appListChanges,
+        kioskLockChanges = kioskLockChanges,
     )
 
     @Test

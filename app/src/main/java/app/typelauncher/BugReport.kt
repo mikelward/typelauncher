@@ -229,6 +229,7 @@ internal object BugReport {
             log = ::reportLogLines,
             iconCache = AppIconLoader.cacheStats(),
             appListChanges = appListEvents.lines(),
+            kioskLockChanges = kioskLockEvents.lines(),
         )
     }
 
@@ -409,6 +410,7 @@ internal fun buildBugReportPayload(
     widgetProviders: Map<Int, String> = emptyMap(),
     iconCache: AppIconLoader.CacheStats? = null,
     appListChanges: List<String> = emptyList(),
+    kioskLockChanges: List<String> = emptyList(),
 ): String {
     val widgetIds = widgetPages.flatten()
     val timestamp = formatLogTimestamp(nowMillis, zoneId)
@@ -489,6 +491,13 @@ internal fun buildBugReportPayload(
         } else {
             kept.forEach { appendLine(it) }
         }
+        // Likewise for kiosk mode's lock. See [kioskLockEvents].
+        if (kioskLockChanges.isNotEmpty()) {
+            appendLine()
+            val keptLock = boundedLogTail(kioskLockChanges, MAX_KIOSK_LOCK_CHARS)
+            appendLine("--- Kiosk lock (${keptLock.size}, newest last) ---")
+            keptLock.forEach { appendLine(it) }
+        }
     }
     // The log takes whatever the rest of the section left of the app's share,
     // so a short settings dump hands its unused room to the log rather than
@@ -544,6 +553,9 @@ private const val LOG_HEADING_CHARS = 120
 /** Ceiling for the app-list changes section: about fifteen lines. */
 private const val MAX_APP_LIST_CHANGES_CHARS = 1_200
 
+/** Ceiling for the kiosk lock section: about fifteen lines. */
+private const val MAX_KIOSK_LOCK_CHARS = 1_000
+
 /**
  * Room for the launcher's own pinned lines — the home-resolution and
  * home-start markers, a few short lines — on top of the process-exit batch the
@@ -580,17 +592,17 @@ private const val MAX_FAILURE_MESSAGE_CHARS = 300
  * Ceiling for the structured section (build/device/settings/docked apps/widgets),
  * bounded separately from the log so a huge docked-app list can't crowd the log
  * out. What is left of the app's share once the log's pinned reserve, a minimum
- * of recent lines, the app-list changes and the headings are set aside: it is
+ * of recent lines, the app-list changes, the kiosk lock and the headings are set aside: it is
  * the section that degrades most gracefully — a settings dump reads fine
  * truncated, a truncated log tail loses events.
  */
 private val MAX_STRUCTURED_CHARS: Int by lazy {
     DebugReport.APP_SECTION_CHARS - pinnedReserveChars - MIN_RECENT_LOG_CHARS -
-        MAX_APP_LIST_CHANGES_CHARS - LOG_HEADING_CHARS - STRUCTURED_FRAMING_CHARS
+        MAX_APP_LIST_CHANGES_CHARS - MAX_KIOSK_LOCK_CHARS - LOG_HEADING_CHARS - STRUCTURED_FRAMING_CHARS
 }
 
-/** The truncation notice and the app-list changes' heading and blank line. */
-private const val STRUCTURED_FRAMING_CHARS = 200
+/** The truncation notice, and the app-list changes' and kiosk lock's headings and blank lines. */
+private const val STRUCTURED_FRAMING_CHARS = 260
 
 /**
  * A provider as the report names it: the flattened [component], plus the

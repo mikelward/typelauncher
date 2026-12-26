@@ -43,7 +43,9 @@ import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.delay
 import androidx.core.content.getSystemService
 import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
@@ -514,6 +516,11 @@ class MainActivity : ComponentActivity() {
     // Kiosk mode's "Lock screen automatically": the device's own lock, put back
     // whenever the display comes back (see KioskLock and observeKioskLock).
     private val kioskLock by lazy { KioskLock(this, startWake = { runOnUiThread(::startKioskWake) }) }
+
+    // How long until the showing display next checks the lock (keepKioskLocked).
+    // Kept here, not in the check: locking again pauses the activity, which
+    // restarts the check.
+    private var kioskLockCheckMs = KIOSK_LOCK_CHECK_MS
 
     // True from opening Android's grant screen until it answers, kept across
     // recreation, so a sync meanwhile neither turns the switch off for the
@@ -1368,6 +1375,7 @@ class MainActivity : ComponentActivity() {
         val state = viewModel.uiState.value
         if (state.isKioskDisplayShowing && state.isKioskLock) {
             LauncherDebugLog.event("kiosk: unlocked, stepping out")
+            kioskLockEvents.record("unlocked, stepping out")
             viewModel.stepOutOfKiosk()
         }
     }
@@ -1401,6 +1409,38 @@ class MainActivity : ComponentActivity() {
                     }
                 }
         }
+        lifecycleScope.launch {
+            // Resumed only: with an app in front, locking would interrupt it.
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.uiState
+                    .map { it.isKioskDisplayShowing && it.isKioskLock }
+                    .distinctUntilChanged()
+                    .collectLatest { lockedDisplay -> if (lockedDisplay) keepKioskLocked() }
+            }
+        }
+    }
+
+    /**
+     * Checks now and then that the device under the showing display is still
+     * locked, and locks it again if not. The lock is otherwise asked for once,
+     * as the display appears, and Android can accept that and still end up
+     * unlocked, or drop the lock later without reporting an unlock; the display
+     * would then sit unlocked for as long as it shows (bug report, 2026-12-26).
+     */
+    private suspend fun keepKioskLocked() {
+        suspend fun isLocked() = withContext(ioDispatcher) { kioskLock.isLocked() }
+        while (true) {
+            delay(kioskLockCheckMs)
+            if (!isLocked()) {
+                delay(KIOSK_UNLOCK_SETTLE_MS)
+                if (!isLocked()) {
+                    kioskLockCheckMs = (kioskLockCheckMs * 2).coerceAtMost(KIOSK_LOCK_CHECK_MAX_MS)
+                    lockKiosk("found unlocked")
+                    continue
+                }
+            }
+            kioskLockCheckMs = KIOSK_LOCK_CHECK_MS
+        }
     }
 
     /**
@@ -1415,9 +1455,12 @@ class MainActivity : ComponentActivity() {
             // a lock skipped for a call would have nothing to retry it when the call ends.
             if (fromScreenOff && kioskLock.takeOwnScreenOff()) {
                 LauncherDebugLog.event("kiosk lock (%s): its own lock's screen-off, not locked again", reason)
+                kioskLockEvents.record("$reason: its own lock's screen-off")
                 return@launch
             }
-            LauncherDebugLog.event("kiosk lock (%s): %s", reason, kioskLock.lock().name)
+            val result = kioskLock.lock().name
+            LauncherDebugLog.event("kiosk lock (%s): %s", reason, result)
+            kioskLockEvents.record("$reason: $result")
         }
 
     // Turns the screen back on over the display after its own relock.

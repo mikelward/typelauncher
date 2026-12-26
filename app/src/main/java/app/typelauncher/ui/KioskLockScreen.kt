@@ -50,7 +50,10 @@ internal fun rememberKioskUnlockThen(): (action: () -> Unit) -> Unit {
 
 internal fun unlockThen(activity: Activity, action: () -> Unit) {
     val keyguard = activity.getSystemService(KeyguardManager::class.java)
-    if (keyguard == null || !keyguard.isKeyguardLocked) {
+    val isLocked = keyguard?.isKeyguardLocked == true
+    LauncherDebugLog.event("kiosk hold: locked=%s", isLocked.toString())
+    kioskLockEvents.record("hold: locked=$isLocked")
+    if (keyguard == null || !isLocked) {
         action()
         return
     }
