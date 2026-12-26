@@ -1,8 +1,8 @@
 [versions]
-androidlog = "5.2.119"
+androidlog = "5.2.120"
 agp = "9.5.3"
 kotlin = "2.5.0"
-activity = "1.13.0"
+activity = "1.13.1"
 composeBom = "2026.12.00"
 coreKtx = "1.20.0"
 junit = "4.13.2"
