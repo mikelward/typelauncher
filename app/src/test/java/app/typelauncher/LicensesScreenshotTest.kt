@@ -75,11 +75,14 @@ class LicensesScreenshotTest {
      */
     @Test
     fun licenseDetails_showVersionAndLinkOutToTheLicense() {
+        val bundled = libraries()
+        val library = bundled.libraries.first { it.uniqueId == "androidx.activity:activity" }
+        val versionLabel = "Version ${requireNotNull(library.artifactVersion)}"
         var openedUrl: String? = null
         composeRule.setContent {
             TypeLauncherTheme {
                 LicensesContent(
-                    libraries = libraries(),
+                    libraries = bundled,
                     innerPadding = PaddingValues(0.dp),
                     onBack = {},
                     onOpenLicenseUrl = { openedUrl = it },
@@ -89,7 +92,7 @@ class LicensesScreenshotTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Activity").performClick()
-        composeRule.onNodeWithText("Version 1.13.0").assertIsDisplayed()
+        composeRule.onNodeWithText(versionLabel).assertIsDisplayed()
         // Apache-2.0 §4 asks for attribution, and the license name alone does
         // not carry it — the dialog names who wrote the component too.
         composeRule.onNodeWithText("By The Android Open Source Project").assertIsDisplayed()
@@ -100,7 +103,7 @@ class LicensesScreenshotTest {
         }
 
         composeRule.onNodeWithText("Done").performClick()
-        composeRule.onNodeWithText("Version 1.13.0").assertDoesNotExist()
+        composeRule.onNodeWithText(versionLabel).assertDoesNotExist()
     }
 
     /**
@@ -170,7 +173,7 @@ class LicensesScreenshotTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Version 1.13.0").assertIsDisplayed()
+        composeRule.onNodeWithText("Version ${requireNotNull(library.artifactVersion)}").assertIsDisplayed()
         composeRule.onNodeWithText("By The Android Open Source Project").assertIsDisplayed()
 
         captureSnapshot("compose_license_details_robolectric.png", heightPx = 640)
