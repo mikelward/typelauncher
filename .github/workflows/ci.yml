@@ -348,7 +348,7 @@ jobs:
           cache-read-only: ${{ github.event_name != 'push' }}
 
       # Robolectric's Android runtime (android-all-instrumented, ~200 MB per
-      # SDK level) is fetched from Maven Central into ~/.m2 on first use,
+      # SDK level) is fetched from Maven Central on first use,
       # which setup-gradle's cache doesn't cover: every run downloaded it
       # again, and a failed fetch failed the job before any test ran. Kept
       # here by Robolectric's version, saved only from main pushes, restored
@@ -371,10 +371,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Restore Robolectric's Android runtime
+        # Kept in the checkout, not ~/.m2: self-hosted runners share a home, and one job
+        # unpacking the runtime there crashes another job's tests as they load it.
         id: robolectric-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.m2/repository/org/robolectric
+          path: .m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}-${{ github.job }}
 
       - name: Materialize google-services.json
@@ -512,6 +514,8 @@ jobs:
         # A fixed versionCode/versionName keeps a new commit from missing the build cache for
         # all of :app (app/build.gradle.kts, fixedTestVersion). Not on the release build above.
         env:
+          # Where Robolectric looks for its Android runtime (restored above).
+          JAVA_TOOL_OPTIONS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
           ORG_GRADLE_PROJECT_typelauncherFixedVersion: "true"
         run: ./gradlew test
 
@@ -527,7 +531,7 @@ jobs:
         if: success() && github.event_name == 'push' && steps.robolectric-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.m2/repository/org/robolectric
+          path: .m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}-${{ github.job }}
 
       - name: Print failing test details
@@ -658,6 +662,8 @@ jobs:
     # Every Gradle run here is a screenshot test: a fixed version keeps them cacheable
     # (app/build.gradle.kts, fixedTestVersion).
     env:
+      # Where Robolectric looks for its Android runtime (restored below).
+      JAVA_TOOL_OPTIONS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
       ORG_GRADLE_PROJECT_typelauncherFixedVersion: "true"
     # Read-only, deliberately: this job executes the PR's own Gradle build
     # and test code end to end, and under pull_request_target that code
@@ -731,10 +737,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Restore Robolectric's Android runtime
+        # Kept in the checkout, not ~/.m2: self-hosted runners share a home, and one job
+        # unpacking the runtime there crashes another job's tests as they load it.
         id: robolectric-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.m2/repository/org/robolectric
+          path: .m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}-${{ github.job }}
 
       - name: Clear committed snapshots before recording
@@ -899,7 +907,7 @@ jobs:
         if: success() && github.event_name == 'push' && steps.robolectric-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.m2/repository/org/robolectric
+          path: .m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}-${{ github.job }}
 
       - name: Print failing test details
