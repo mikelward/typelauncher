@@ -10,8 +10,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.view.KeyEvent as AndroidKeyEvent
@@ -19,6 +17,7 @@ import android.view.WindowManager
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -61,7 +60,6 @@ import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
-import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
@@ -79,7 +77,6 @@ import kotlin.math.roundToInt
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.coroutines.CoroutineContext
-import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
 
 @RunWith(RobolectricTestRunner::class)
@@ -158,6 +155,124 @@ class MainActivityRobolectricScreenshotTest {
         composeRule.onNodeWithTag(DOCK_CARD_TAG).assertIsDisplayed()
 
         saveScreenshot("compose_home_material_cards_robolectric.png")
+    }
+
+    // "Search bar: Bottom" moves the search box under the app list and dock,
+    // resting on the keyboard's reserved space.
+    @Test
+    fun screenshot_home_searchBarAtBottom() {
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { composeRule.activity.viewModel.setSearchBarPosition(SearchBarPosition.Bottom) }
+        composeRule.waitForIdle()
+
+        val search = composeRule.onNodeWithTag(SEARCH_FIELD_TAG).getBoundsInRoot()
+        val dock = composeRule.onNodeWithTag(DOCK_CARD_TAG).getBoundsInRoot()
+        val apps = composeRule.onNodeWithTag(APPS_CARD_TAG).getBoundsInRoot()
+        assertTrue("dock below apps (apps=$apps, dock=$dock)", apps.bottom <= dock.top)
+        assertTrue("search below dock (dock=$dock, search=$search)", dock.bottom <= search.top)
+
+        saveScreenshot("compose_home_search_bar_bottom_robolectric.png")
+    }
+
+    // "Dock position: Top" places the dock below the search bar and above the
+    // app list in portrait.
+    @Test
+    fun screenshot_home_dockAtTop() {
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { composeRule.activity.viewModel.setDockPlacement(DockPlacement.Top) }
+        composeRule.waitForIdle()
+
+        val search = composeRule.onNodeWithTag(SEARCH_FIELD_TAG).getBoundsInRoot()
+        val dock = composeRule.onNodeWithTag(DOCK_CARD_TAG).getBoundsInRoot()
+        val apps = composeRule.onNodeWithTag(APPS_CARD_TAG).getBoundsInRoot()
+        assertTrue("dock below search (search=$search, dock=$dock)", search.bottom <= dock.top)
+        assertTrue("apps below dock (dock=$dock, apps=$apps)", dock.bottom <= apps.top)
+
+        saveScreenshot("compose_home_dock_top_robolectric.png")
+    }
+
+    @Test
+    fun screenshot_home_appFoldersOffer() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(APP_FOLDERS_OFFER_TAG).assertIsDisplayed()
+        saveScreenshot("compose_home_app_folders_offer_robolectric.png")
+
+        composeRule.onNodeWithTag(APP_FOLDERS_OFFER_ACCEPT_TAG).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(APP_FOLDERS_OFFER_TAG).assertDoesNotExist()
+        assertTrue(composeRule.activity.viewModel.uiState.value.isAppFoldersEnabled)
+    }
+
+    @Test
+    fun screenshot_home_gridOffer() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(GRID_OFFER_TAG).assertIsDisplayed()
+        saveScreenshot("compose_home_grid_offer_robolectric.png")
+
+        composeRule.onNodeWithTag(GRID_OFFER_ACCEPT_TAG).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(GRID_OFFER_TAG).assertDoesNotExist()
+        assertEquals(AppListLayout.NameBelow, composeRule.activity.viewModel.uiState.value.appListLayout)
+    }
+
+    @Test
+    fun appFoldersOffer_goesFirst_thenTheGridOffer() {
+        // Fresh install with both offers pending: Home shows one at a time.
+        val viewModel = composeRule.activity.viewModel
+        viewModel.uiState.value.let { state ->
+            assertTrue(state.isGridOfferPending)
+        }
+        composeRule.onNodeWithTag(GRID_OFFER_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(APP_FOLDERS_OFFER_TAG).assertIsDisplayed()
+
+        composeRule.onNodeWithTag(APP_FOLDERS_OFFER_DISMISS_TAG).performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(GRID_OFFER_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun screenshot_home_appFolders_openInPlace() {
+        val viewModel = composeRule.activity.viewModel
+        viewModel.setAppFoldersEnabled(true)
+        val tools = viewModel.uiState.value.filteredApps.filter { it.name in setOf("Calculator", "Clock", "Files") }
+        assertTrue("fixture needs at least two listed tools, got $tools", tools.size >= 2)
+        tools.forEach { app -> viewModel.moveAppToFolder(app, AppCategory.Tools.storageKey) }
+        composeRule.waitForIdle()
+
+        // Closed: the folder replaces its apps in the list.
+        composeRule.onNodeWithTag("$APP_LIST_FOLDER_TAG:tools").assertIsDisplayed()
+        tools.forEach { app -> composeRule.onNodeWithTag("$APP_ROW_TAG:${app.displayName}").assertDoesNotExist() }
+        saveScreenshot("compose_home_app_folders_robolectric.png")
+
+        // Open: its apps, in place, under its name.
+        composeRule.onNodeWithTag("$APP_LIST_FOLDER_TAG:tools").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(APP_LIST_FOLDER_HEADER_TAG).assertIsDisplayed()
+        tools.forEach { app -> composeRule.onNodeWithTag("$APP_ROW_TAG:${app.displayName}").assertIsDisplayed() }
+        saveScreenshot("compose_home_app_folder_open_robolectric.png")
+
+        // With recents open over it, Back dismisses recents first (Codex on PR #850).
+        viewModel.setRecentsOpen(true)
+        composeRule.waitForIdle()
+        composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        composeRule.waitForIdle()
+        assertFalse(viewModel.uiState.value.isRecentsOpen)
+        composeRule.onNodeWithTag(APP_LIST_FOLDER_HEADER_TAG).assertIsDisplayed()
+
+        // Then Back closes the folder.
+        composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(APP_LIST_FOLDER_HEADER_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag("$APP_LIST_FOLDER_TAG:tools").assertIsDisplayed()
+
+        // Typing searches every app, foldered or not, in one flat list.
+        composeRule.onNodeWithTag(SEARCH_FIELD_TAG).performTextInput("calc")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("$APP_ROW_TAG:Calculator").assertIsDisplayed()
+        composeRule.onNodeWithTag("$APP_LIST_FOLDER_TAG:tools").assertDoesNotExist()
     }
 
     @Test
@@ -244,6 +359,10 @@ class MainActivityRobolectricScreenshotTest {
             "restart should reopen Settings",
             restart.getBooleanExtra(EXTRA_REOPEN_SETTINGS, false),
         )
+        // ...at the place on the page where the switch was, not the top.
+        val scroll = restart.getIntExtra(EXTRA_SETTINGS_SCROLL, 0)
+        assertTrue("restart should carry the Settings scroll ($scroll)", scroll > 0)
+        assertEquals(activity.viewModel.settingsPlace.scroll, scroll)
         // NEW_TASK + CLEAR_TASK guarantee a brand-new root instance under the
         // singleTask launch mode instead of onNewIntent delivery to the dying
         // instance, whose window would keep the old surface format.
@@ -340,6 +459,77 @@ class MainActivityRobolectricScreenshotTest {
         saveScreenshot("compose_home_landscape_dock_no_keyboard_robolectric.png", widthPx = 2400, heightPx = 1080)
     }
 
+    // With "Letter strip" on and the list sorted by name, Home puts a strip of
+    // every letter down each side of the list; tapping a letter jumps the list
+    // to that letter's first app.
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-420dpi")
+    fun screenshot_landscape_letterStrip_jumpsToLetter() {
+        composeRule.waitForIdle()
+        val viewModel = composeRule.activity.viewModel
+        viewModel.setAppListSortOrder(AppListSortOrder.Alphabetical)
+        viewModel.setLetterStripEnabled(true)
+        composeRule.waitForIdle()
+        val names = viewModel.uiState.value.filteredApps.map { it.displayName }
+        val letters = names.map { appListLetter(it) }.distinct()
+        val list = composeRule.onNodeWithTag(APPS_LIST_TAG).getBoundsInRoot()
+        val start = composeRule.onNodeWithTag(APP_LIST_LETTER_STRIP_START_TAG).getBoundsInRoot()
+        val end = composeRule.onNodeWithTag(APP_LIST_LETTER_STRIP_END_TAG).getBoundsInRoot()
+        assertTrue("one strip left of the list ($start, list $list)", start.right <= list.left)
+        assertTrue("one strip right of the list ($end, list $list)", end.left >= list.right)
+        for (strip in listOf(APP_LIST_LETTER_STRIP_START_TAG, APP_LIST_LETTER_STRIP_END_TAG)) {
+            letters.forEach { composeRule.onNodeWithTag("$strip:$it").assertIsDisplayed() }
+        }
+
+        val target = names.last()
+        composeRule.onNodeWithTag("$APP_LIST_LETTER_STRIP_END_TAG:${appListLetter(target)}").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(target).assertIsDisplayed()
+
+        saveScreenshot(
+            "compose_home_landscape_letter_strip_robolectric.png",
+            widthPx = 2400,
+            heightPx = 1080,
+        )
+    }
+
+    // "Letter strip" is off by default, and landscape keeps the user's own
+    // sort rather than switching to names.
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-420dpi")
+    fun landscape_byDefault_hasNoLetterStripAndKeepsTheSort() {
+        composeRule.waitForIdle()
+        val state = composeRule.activity.viewModel.uiState.value
+        assertFalse(state.isLetterStripEnabled)
+        assertEquals(state.appListSortOrder, state.renderedAppListSortOrder())
+        composeRule.onNodeWithTag(APP_LIST_LETTER_STRIP_START_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(APP_LIST_LETTER_STRIP_END_TAG).assertDoesNotExist()
+    }
+
+    // The strip works in portrait too, only while the list sorts by name, and
+    // reads down the screen the way the list does.
+    @Test
+    fun portrait_letterStrip_showsOnlyUnderANameSort() {
+        composeRule.waitForIdle()
+        val viewModel = composeRule.activity.viewModel
+        viewModel.setLetterStripEnabled(true)
+        viewModel.setAppListSortOrder(AppListSortOrder.Usage)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(APP_LIST_LETTER_STRIP_START_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(APP_LIST_LETTER_STRIP_END_TAG).assertDoesNotExist()
+
+        viewModel.setAppListSortOrder(AppListSortOrder.AlphabeticalReversed)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(APP_LIST_LETTER_STRIP_START_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(APP_LIST_LETTER_STRIP_END_TAG).assertIsDisplayed()
+        // Name ↑ puts A at the bottom, so the strip reads Z to A going down.
+        val letters = viewModel.uiState.value.filteredApps.map { appListLetter(it.displayName) }.distinct()
+        val tops = letters.map {
+            composeRule.onNodeWithTag("$APP_LIST_LETTER_STRIP_START_TAG:$it").getBoundsInRoot().top.value
+        }
+        assertEquals("letters run bottom to top in list order", tops.sortedDescending(), tops)
+    }
+
     // A 6x2 portrait dock flattens into a single reading-order landscape row —
     // the top portrait row first, then the bottom row appended on the right —
     // returning the saved vertical space to the app list. The portrait
@@ -382,6 +572,192 @@ class MainActivityRobolectricScreenshotTest {
             "compose_dock_landscape_flattened_one_row_robolectric.png",
             widthPx = 2400,
             heightPx = 1080,
+        )
+    }
+
+    // "Landscape dock: Right" turns the flattened row into one column along the
+    // right edge, beside the search box and app list. Asserts every docked icon
+    // shares one column right of the app list and records the visual.
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-420dpi")
+    fun screenshot_landscape_dockOnRight_isOneColumnBesideTheList() {
+        composeRule.waitForIdle()
+        val viewModel = composeRule.activity.viewModel
+        viewModel.uiState.value.filteredApps.take(4).forEach { app ->
+            viewModel.toggleDock(app, maxDockedApps = 1)
+        }
+        viewModel.setLandscapeDockPosition(LandscapeDockPosition.Right)
+        composeRule.waitForIdle()
+
+        val docked = viewModel.uiState.value.dockedApps
+        assertTrue("expected 4 docked apps (was=${docked.size})", docked.size == 4)
+        val bounds = docked.map { app ->
+            composeRule.onNodeWithTag("$DOCK_APP_TAG:${app.displayName}").getBoundsInRoot()
+        }
+        val firstLeft = bounds.first().left.value
+        bounds.forEachIndexed { index, rect ->
+            assertTrue(
+                "dock icon $index should share the single column (firstLeft=$firstLeft, left=${rect.left})",
+                kotlin.math.abs(rect.left.value - firstLeft) <= 1f,
+            )
+        }
+        val tops = bounds.map { it.top.value }
+        assertEquals("the column reads top to bottom", tops.sorted(), tops)
+        // The column sits in the right half of the window.
+        assertTrue("dock should hug the right edge (left=$firstLeft)", firstLeft > 914f / 2)
+
+        saveScreenshot(
+            "compose_home_landscape_dock_right_robolectric.png",
+            widthPx = 2400,
+            heightPx = 1080,
+        )
+    }
+
+    // "Both sides" with only the personal dock showing cuts its column in half:
+    // the first half down the left edge, the rest down the right.
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-420dpi")
+    fun screenshot_landscape_dockOnBothSides_splitsTheColumn() {
+        composeRule.waitForIdle()
+        val viewModel = composeRule.activity.viewModel
+        viewModel.uiState.value.filteredApps.take(4).forEach { app ->
+            viewModel.toggleDock(app, maxDockedApps = 1)
+        }
+        viewModel.setLandscapeDockPosition(LandscapeDockPosition.BothSides)
+        composeRule.waitForIdle()
+
+        val docked = viewModel.uiState.value.dockedApps
+        assertTrue("expected 4 docked apps (was=${docked.size})", docked.size == 4)
+        val lefts = docked.map { app ->
+            composeRule.onNodeWithTag("$DOCK_APP_TAG:${app.displayName}").getBoundsInRoot().left.value
+        }
+        assertEquals(
+            "two icons on each edge (lefts=$lefts)",
+            listOf(2, 2),
+            listOf(lefts.count { it < 914f / 2 }, lefts.count { it >= 914f / 2 }),
+        )
+
+        saveScreenshot(
+            "compose_home_landscape_dock_both_sides_robolectric.png",
+            widthPx = 2400,
+            heightPx = 1080,
+        )
+    }
+
+    // With the work dock showing too, "Both sides" gives each dock a side: the
+    // personal dock down the left edge, the work dock down the right. Seven
+    // personal apps don't fit one column at the full icon size, so both sides
+    // shrink to one smaller size with every icon whole, and the two cards
+    // share their top and bottom edges.
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-420dpi")
+    fun screenshot_landscape_dockOnBothSides_personalLeftWorkRightShrunkToFit() {
+        composeRule.waitForIdle()
+        val viewModel = composeRule.activity.viewModel
+        val personalApps = viewModel.uiState.value.filteredApps.filter { app -> !app.isWorkApp }
+        personalApps.take(7).forEach { app -> viewModel.toggleDock(app, maxDockedApps = 1) }
+        personalApps.drop(7).forEach { app -> viewModel.markAsActiveWorkAppForTest(app.packageName) }
+        viewModel.setWorkDockEnabled(true)
+        composeRule.waitForIdle()
+        viewModel.uiState.value.filteredApps
+            .filter { app -> app.isWorkApp && !app.isWorkDocked }
+            .forEach { app -> viewModel.toggleDock(app, maxDockedApps = 1) }
+        viewModel.setLandscapeDockPosition(LandscapeDockPosition.BothSides)
+        composeRule.waitForIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(7, state.dockedApps.size)
+        assertTrue("expected docked work apps", state.workDockedApps.isNotEmpty())
+        val personalSlots = state.dockedApps.map { app ->
+            composeRule.onNodeWithTag("$DOCK_APP_TAG:${app.displayName}").getBoundsInRoot()
+        }
+        val workSlots = state.workDockedApps.map { app ->
+            composeRule.onNodeWithTag("$WORK_DOCK_APP_TAG:${app.displayName}").getBoundsInRoot()
+        }
+        assertTrue("personal dock on the left ($personalSlots)", personalSlots.all { it.right.value < 914f / 2 })
+        assertTrue("work dock on the right ($workSlots)", workSlots.all { it.left.value > 914f / 2 })
+        val personalCard = composeRule.onNodeWithTag(DOCK_CARD_TAG).getBoundsInRoot()
+        val workCard = composeRule.onNodeWithTag(WORK_DOCK_CARD_TAG).getBoundsInRoot()
+        personalSlots.forEach { slot ->
+            assertTrue("$slot whole in $personalCard", slot.top >= personalCard.top && slot.bottom <= personalCard.bottom)
+        }
+        workSlots.forEach { slot ->
+            assertTrue("$slot whole in $workCard", slot.top >= workCard.top && slot.bottom <= workCard.bottom)
+        }
+        assertEquals("cards share a top", personalCard.top.value, workCard.top.value, 1f)
+        assertEquals("cards share a bottom", personalCard.bottom.value, workCard.bottom.value, 1f)
+        val slotHeights = (personalSlots + workSlots).map { slot -> kotlin.math.round((slot.bottom - slot.top).value) }
+        assertEquals("one icon size on both sides ($slotHeights)", 1, slotHeights.distinct().size)
+        val fullSlotDp = dockIconSizing(411, state.dockIconSizeDp).iconSizeDp + DOCK_ITEM_VERTICAL_PADDING_DP
+        assertTrue("icons shrank to fit (slot ${slotHeights.first()}dp, full ${fullSlotDp}dp)", slotHeights.first() < fullSlotDp)
+
+        // At the window's own height: the fitted icon size follows the height
+        // to the pixel, and the 1080px the other landscape captures use is a
+        // pixel or two taller than this window, which would refit the dock
+        // mid-capture to a size whose icons haven't loaded.
+        saveScreenshot(
+            "compose_home_landscape_dock_both_sides_by_profile_robolectric.png",
+            widthPx = 2400,
+            heightPx = composeRule.activity.window.decorView.rootView.height,
+        )
+    }
+
+    // Each side takes only the columns it needs: eight personal apps wrap to
+    // two columns at full size, while the one work app stays in a single,
+    // narrower column at the same size.
+    @Test
+    @Config(qualifiers = "w914dp-h411dp-420dpi")
+    fun screenshot_landscape_dockOnBothSides_eachSideTakesItsOwnColumns() {
+        composeRule.waitForIdle()
+        val viewModel = composeRule.activity.viewModel
+        val personalApps = viewModel.uiState.value.filteredApps.filter { app -> !app.isWorkApp }
+        personalApps.take(8).forEach { app -> viewModel.toggleDock(app, maxDockedApps = 1) }
+        personalApps.drop(8).forEach { app -> viewModel.markAsActiveWorkAppForTest(app.packageName) }
+        viewModel.setWorkDockEnabled(true)
+        composeRule.waitForIdle()
+        viewModel.uiState.value.filteredApps
+            .filter { app -> app.isWorkApp && !app.isWorkDocked }
+            .forEach { app -> viewModel.toggleDock(app, maxDockedApps = 1) }
+        viewModel.setLandscapeDockPosition(LandscapeDockPosition.BothSides)
+        composeRule.waitForIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(8, state.dockedApps.size)
+        assertTrue("expected docked work apps", state.workDockedApps.isNotEmpty())
+        val personalSlots = state.dockedApps.map { app ->
+            composeRule.onNodeWithTag("$DOCK_APP_TAG:${app.displayName}").getBoundsInRoot()
+        }
+        val workSlots = state.workDockedApps.map { app ->
+            composeRule.onNodeWithTag("$WORK_DOCK_APP_TAG:${app.displayName}").getBoundsInRoot()
+        }
+        assertEquals(
+            "personal dock in two columns",
+            2,
+            personalSlots.map { slot -> kotlin.math.round(slot.left.value) }.distinct().size,
+        )
+        assertEquals(
+            "work dock in one column",
+            1,
+            workSlots.map { slot -> kotlin.math.round(slot.left.value) }.distinct().size,
+        )
+        val personalCard = composeRule.onNodeWithTag(DOCK_CARD_TAG).getBoundsInRoot()
+        val workCard = composeRule.onNodeWithTag(WORK_DOCK_CARD_TAG).getBoundsInRoot()
+        assertTrue(
+            "the one-column work card is narrower ($workCard vs $personalCard)",
+            workCard.right - workCard.left < personalCard.right - personalCard.left,
+        )
+        (personalSlots.map { it to personalCard } + workSlots.map { it to workCard }).forEach { (slot, card) ->
+            assertTrue("$slot whole in $card", slot.top >= card.top && slot.bottom <= card.bottom)
+        }
+        val slotHeights = (personalSlots + workSlots).map { slot -> kotlin.math.round((slot.bottom - slot.top).value) }
+        assertEquals("one icon size on both sides ($slotHeights)", 1, slotHeights.distinct().size)
+
+        // At the window's own height, for the reason the shrink-to-fit
+        // capture above gives.
+        saveScreenshot(
+            "compose_home_landscape_dock_both_sides_own_columns_robolectric.png",
+            widthPx = 2400,
+            heightPx = composeRule.activity.window.decorView.rootView.height,
         )
     }
 
@@ -461,6 +837,28 @@ class MainActivityRobolectricScreenshotTest {
     // exceed the height, so the box is hidden entirely (never shown, not
     // revealed) and the window is just the flattened dock and the app list.
     // The launcher never shows a search box it can't honor.
+    // A floating keyboard (e.g. Gboard's floating mode) takes no screen space,
+    // so the same window whose cached docked keyboard hides the search box
+    // keeps it, with no keyboard space reserved. Seeded with the same too-tall
+    // docked reservation as the no-search-box case below.
+    @Test
+    @Config(qualifiers = "w914dp-h360dp-420dpi")
+    fun screenshot_landscape_floatingKeyboard_keepsSearchBox() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(SEARCH_FIELD_TAG).assertDoesNotExist()
+
+        composeRule.runOnUiThread { composeRule.activity.viewModel.setKeyboardFloating(true) }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag(SEARCH_FIELD_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(DOCK_CARD_TAG).assertIsDisplayed()
+        saveScreenshot(
+            "compose_home_landscape_floating_keyboard_robolectric.png",
+            widthPx = 2400,
+            heightPx = 945,
+        )
+    }
+
     @Test
     @Config(qualifiers = "w914dp-h360dp-420dpi")
     fun screenshot_landscape_dockNoSearchBox_hidesBoxWithoutTypingHeadroom() {
@@ -907,11 +1305,6 @@ class MainActivityRobolectricScreenshotTest {
             profile = workUserHandle(),
             isWorkProvider = true,
         )
-        // Pre-warm the badge at the group icon's size (36dp) so it is on
-        // screen for the capture instead of racing an async load.
-        val context = composeRule.activity
-        val badgeSizePx = (36 * context.resources.displayMetrics.density).roundToInt()
-        runBlocking { AppIconLoader.loadWorkBadge(context, workUserHandle(), badgeSizePx) }
         composeRule.activity.viewModel.showWidgetPickerForTest(listOf(personal, work))
         composeRule.waitForIdle()
 
@@ -1337,14 +1730,14 @@ class MainActivityRobolectricScreenshotTest {
         composeRule.onNodeWithTag(SETTINGS_TITLE_TAG).assertIsDisplayed()
         composeRule.onNodeWithText("App list/grid style").assertIsDisplayed()
         composeRule.onNodeWithTag(APP_LIST_LAYOUT_DROPDOWN_TAG).assertIsDisplayed()
-        composeRule.onNodeWithText("Dock style").assertIsDisplayed()
-        composeRule.onNodeWithTag(DOCK_LAYOUT_DROPDOWN_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText("Dock style").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(DOCK_LAYOUT_DROPDOWN_TAG).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Pull down").assertDoesNotExist()
         composeRule.onNodeWithText("Show recents").assertDoesNotExist()
         composeRule.onNodeWithText("Hide recents from app list").assertDoesNotExist()
         composeRule.onNodeWithText("Show dock").assertExists()
         composeRule.onNodeWithText("Show agenda").assertExists()
-        composeRule.onNodeWithText("Icons per row: 6").assertIsDisplayed()
+        composeRule.onNodeWithText("Icons per row: 6").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertIsDisplayed()
         saveScreenshot("compose_settings_default_launcher_button_robolectric.png")
 
@@ -1393,7 +1786,6 @@ class MainActivityRobolectricScreenshotTest {
         // the header row's button back into the viewport before reading its
         // on-screen bounds.
         val bounds = composeRule.onNodeWithTag(SETTINGS_OVERFLOW_BUTTON_TAG)
-            .performScrollTo()
             .getBoundsInRoot()
         val density = composeRule.density
         val left = with(density) { bounds.left.toPx() }.toInt().coerceAtLeast(0)
@@ -1570,7 +1962,7 @@ class MainActivityRobolectricScreenshotTest {
     }
 
     @Test
-    fun defaultLauncherButtonIsDisabledWhenAlreadyDefaultLauncher() {
+    fun defaultLauncherButtonIsGoneWhenAlreadyDefaultLauncher() {
         val roleManager = composeRule.activity.getSystemService(RoleManager::class.java)
         (shadowOf(roleManager) as ShadowRoleManager).addHeldRole(RoleManager.ROLE_HOME)
         composeRule.activity.viewModel.refreshPermissionDrivenUi()
@@ -1579,8 +1971,8 @@ class MainActivityRobolectricScreenshotTest {
         composeRule.onNodeWithTag(SETTINGS_BUTTON_TAG).performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertIsNotEnabled()
-        composeRule.onNodeWithText("Already default launcher").assertIsDisplayed()
+        composeRule.onNodeWithTag(SETTINGS_SEARCH_FIELD_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(DEFAULT_LAUNCHER_BUTTON_TAG).assertDoesNotExist()
         saveScreenshot("compose_settings_already_default_launcher_robolectric.png")
     }
 
@@ -1741,45 +2133,31 @@ class MainActivityRobolectricScreenshotTest {
     }
 
     @Test
-    fun settingsDockToggleHidesDockOnHomeAndPreviewExpandsAppList() {
+    fun settingsDockToggleHidesDockOnHomeAndItsPreview() {
         val viewModel = composeRule.activity.viewModel
         viewModel.toggleDock(viewModel.uiState.value.filteredApps.first { it.name == "Calculator" }, maxDockedApps = 6)
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(SETTINGS_BUTTON_TAG).performClick()
-        // Scroll the apps card into view before reading bounds — the settings
-        // page is now scrollable and the preview's four-bar budget pushes the
-        // bottom of the apps card below the viewport on the test screen, and
-        // boundsInRoot returns CLIPPED bounds (Compose's localBoundingBoxOf
-        // defaults clipBounds=true). Without performScrollTo both enabled and
-        // disabled measurements clip to the visible viewport portion.
-        // Settings preview wraps its cards in a clearAndSetSemantics {} Box
+        // Settings previews wrap their cards in a clearAndSetSemantics {} Box
         // so the cards' testTags are stripped from the merged tree — query
         // them via useUnmergedTree = true.
-        val enabledPreviewBounds = composeRule.onNodeWithTag(APPS_CARD_TAG, useUnmergedTree = true)
-            .performScrollTo().getBoundsInRoot()
-        val enabledPreviewHeight = enabledPreviewBounds.bottom - enabledPreviewBounds.top
-        composeRule.onNodeWithTag("$DOCK_APP_TAG:Calculator", useUnmergedTree = true).assertExists()
+        composeRule.onNode(inDockPreview("$DOCK_APP_TAG:Calculator"), useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag(DOCK_ENABLED_SWITCH_TAG).performScrollTo().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(DOCK_ENABLED_SWITCH_TAG).assertIsOff()
         assertEquals(false, viewModel.uiState.value.isDockEnabled)
-        composeRule.onNodeWithTag(DOCK_CARD_TAG, useUnmergedTree = true).assertDoesNotExist()
-        val disabledPreviewBounds = composeRule.onNodeWithTag(APPS_CARD_TAG, useUnmergedTree = true)
-            .performScrollTo().getBoundsInRoot()
-        val disabledPreviewHeight = disabledPreviewBounds.bottom - disabledPreviewBounds.top
-        assertTrue(
-            "disabled dock preview gives dock space to the app list",
-            disabledPreviewHeight > enabledPreviewHeight,
-        )
+        // Nothing to preview with the dock off; the app list keeps its own.
+        composeRule.onNodeWithTag(SETTINGS_DOCK_PREVIEW_TAG, useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNode(inAppListPreview(APPS_CARD_TAG), useUnmergedTree = true).assertExists()
         saveScreenshot("compose_settings_preview_dock_disabled_robolectric.png")
 
         // Done button lives in the header at the top of the page, but we
         // scrolled down to the apps card earlier — bring it back into view
         // before clicking, otherwise the click misses and we never return
         // to home.
-        composeRule.onNodeWithTag(SETTINGS_DONE_BUTTON_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SETTINGS_DONE_BUTTON_TAG).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(HOME_SCREEN_TAG).assertIsDisplayed()
@@ -1799,7 +2177,7 @@ class MainActivityRobolectricScreenshotTest {
         composeRule.onNodeWithTag(SHOW_AGENDA_SWITCH_TAG).performScrollTo().assertIsOff()
         assertFalse(viewModel.uiState.value.isAgendaEnabled)
         assertFalse(DockSettingsStore(composeRule.activity).isAgendaEnabled)
-        composeRule.onNodeWithTag(SETTINGS_DONE_BUTTON_TAG).performScrollTo().performClick()
+        composeRule.onNodeWithTag(SETTINGS_DONE_BUTTON_TAG).performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(HOME_SCREEN_TAG).assertIsDisplayed()
@@ -1823,7 +2201,7 @@ class MainActivityRobolectricScreenshotTest {
         composeRule.waitForIdle()
 
         // Scroll the dock card into view before measuring the icon — the
-        // preview's four-bar budget pushes the dock card below the viewport
+        // settings page pushes the dock card below the viewport
         // on the test screen and boundsInRoot would otherwise return clipped
         // zero-width bounds (Compose's localBoundingBoxOf clips by default).
         // We have to scroll the dock CARD (an ancestor of the vertical
@@ -1833,24 +2211,23 @@ class MainActivityRobolectricScreenshotTest {
         // outer page where it was. Settings preview wraps its cards in
         // clearAndSetSemantics {} so query the testTags via the unmerged
         // tree.
-        composeRule.onNodeWithTag(DOCK_CARD_TAG, useUnmergedTree = true).performScrollTo()
-        val defaultIconBounds = composeRule.onNodeWithTag("$DOCK_APP_ICON_TAG:Calculator", useUnmergedTree = true)
+        composeRule.onNode(inDockPreview(DOCK_CARD_TAG), useUnmergedTree = true).performScrollTo()
+        val defaultIconBounds = composeRule.onNode(inDockPreview("$DOCK_APP_ICON_TAG:Calculator"), useUnmergedTree = true)
             .getBoundsInRoot()
         val defaultIconSize = defaultIconBounds.right - defaultIconBounds.left
         viewModel.setDockVisibleIconCount(7)
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Icons per row: 7").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag(DOCK_CARD_TAG, useUnmergedTree = true).performScrollTo()
-        val largerIconBounds = composeRule.onNodeWithTag("$DOCK_APP_ICON_TAG:Calculator", useUnmergedTree = true)
+        composeRule.onNode(inDockPreview(DOCK_CARD_TAG), useUnmergedTree = true).performScrollTo()
+        val largerIconBounds = composeRule.onNode(inDockPreview("$DOCK_APP_ICON_TAG:Calculator"), useUnmergedTree = true)
             .getBoundsInRoot()
         val smallerIconSize = largerIconBounds.right - largerIconBounds.left
         assertTrue("preview icon shrinks to fit more visible dock icons", smallerIconSize < defaultIconSize)
 
-        // With "Show wallpaper" off there is no backdrop cutout, so the cards
-        // stay edge-to-edge in the preview — no wallpaper frame inset.
-        val previewBounds = composeRule.onNodeWithTag(SETTINGS_PREVIEW_TAG).getBoundsInRoot()
-        val dockCardBounds = composeRule.onNodeWithTag(DOCK_CARD_TAG, useUnmergedTree = true).getBoundsInRoot()
+        // The dock card fills its preview edge to edge, as the dock fills Home.
+        val previewBounds = composeRule.onNodeWithTag(SETTINGS_DOCK_PREVIEW_TAG, useUnmergedTree = true).getBoundsInRoot()
+        val dockCardBounds = composeRule.onNode(inDockPreview(DOCK_CARD_TAG), useUnmergedTree = true).getBoundsInRoot()
         assertTrue(
             "preview cards should not be inset while the wallpaper is off",
             (dockCardBounds.left - previewBounds.left) < 1.dp,
@@ -1860,44 +2237,22 @@ class MainActivityRobolectricScreenshotTest {
     }
 
     @Test
-    fun settingsPreview_showsWallpaperSlotWhileWallpaperOn() {
+    fun settingsPreviews_showTheAppListAndDockWhileWallpaperOn() {
         // "Show wallpaper" is seeded on before launch by SeedLauncherStateRule —
         // toggling the wallpaper setting at runtime restarts the activity
         // through a fresh start, which the compose rule's scenario can't
-        // follow. With the setting on, the Settings page background is
-        // transparent — Home's exact backdrop model — so the real wallpaper
-        // shows behind the page and through the preview's wallpaper slot.
-        // (Robolectric can't composite the live wallpaper, so in the snapshot
-        // the transparent regions show the empty window rather than a
-        // wallpaper.)
+        // follow. With it on, the Settings page is transparent over the
+        // wallpaper, but each preview still draws the cards its section
+        // changes: the app list in App list, the dock in Dock.
         val viewModel = composeRule.activity.viewModel
         val calculator = viewModel.uiState.value.filteredApps.first { it.name == "Calculator" }
         viewModel.toggleDock(calculator, maxDockedApps = 6)
         composeRule.onNodeWithTag(SETTINGS_BUTTON_TAG).performClick()
         composeRule.waitForIdle()
 
-        // Bring the preview into the viewport before capturing (its four-bar
-        // budget pushes the dock card below the fold on the test screen). The
-        // preview strips its cards' semantics via clearAndSetSemantics {}, so
-        // query the testTag through the unmerged tree — same convention as the
-        // dock-preview test above.
-        composeRule.onNodeWithTag(DOCK_CARD_TAG, useUnmergedTree = true).performScrollTo()
-        composeRule.onNodeWithTag(DOCK_CARD_TAG, useUnmergedTree = true).assertIsDisplayed()
-
-        // While the wallpaper is on, the preview mirrors Home's empty-query
-        // state: the app list is replaced by a transparent wallpaper slot (the
-        // backdrop cutout reveals the real wallpaper through it), and the cards
-        // keep exactly Home's widths — no inset, so the dock preview stays true
-        // to the real dock.
-        composeRule.onNodeWithTag(SETTINGS_PREVIEW_WALLPAPER_SLOT_TAG, useUnmergedTree = true)
-            .assertExists()
-        composeRule.onNodeWithTag(APPS_CARD_TAG, useUnmergedTree = true).assertDoesNotExist()
-        val previewBounds = composeRule.onNodeWithTag(SETTINGS_PREVIEW_TAG).getBoundsInRoot()
-        val dockCardBounds = composeRule.onNodeWithTag(DOCK_CARD_TAG, useUnmergedTree = true).getBoundsInRoot()
-        assertTrue(
-            "preview cards should keep Home's full width while the wallpaper is on",
-            (dockCardBounds.left - previewBounds.left) < 1.dp,
-        )
+        composeRule.onNode(inAppListPreview(APPS_CARD_TAG), useUnmergedTree = true).assertExists()
+        composeRule.onNode(inDockPreview(DOCK_CARD_TAG), useUnmergedTree = true).performScrollTo()
+        composeRule.onNode(inDockPreview(DOCK_CARD_TAG), useUnmergedTree = true).assertIsDisplayed()
 
         saveScreenshot("compose_settings_preview_wallpaper_robolectric.png")
     }
@@ -2741,7 +3096,7 @@ class MainActivityRobolectricScreenshotTest {
     }
 
     @Test
-    fun settingsPreview_alwaysShowsRecentsSecondaryBar() {
+    fun settings_hasNoRecentsSettingOrPreview() {
         val viewModel = composeRule.activity.viewModel
         viewModel.setQuery("calculator")
         viewModel.launchApp(viewModel.uiState.value.filteredApps.single())
@@ -2749,10 +3104,10 @@ class MainActivityRobolectricScreenshotTest {
         composeRule.onNodeWithTag(SETTINGS_BUTTON_TAG).performClick()
         composeRule.waitForIdle()
 
+        // Recents always shows on Home, so Settings neither offers a switch for
+        // it nor previews it (the previews are the app list and the dock).
         composeRule.onNodeWithText("Show recents").assertDoesNotExist()
-        // Settings preview wraps its cards in clearAndSetSemantics {} —
-        // descendants live only in the unmerged tree.
-        composeRule.onNodeWithTag(DOCK_RECENTS_CARD_TAG, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(DOCK_RECENTS_CARD_TAG, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -2794,8 +3149,8 @@ class MainActivityRobolectricScreenshotTest {
         // (which still surfaces the cards' click semantics), invoking the
         // click action must not launch Calculator — the SettingsPreview
         // wires every card callback to a no-op.
-        composeRule.onNodeWithTag(DOCK_CARD_TAG, useUnmergedTree = true).performScrollTo()
-        composeRule.onNodeWithTag("$DOCK_APP_TAG:Calculator", useUnmergedTree = true).performClick()
+        composeRule.onNode(inDockPreview(DOCK_CARD_TAG), useUnmergedTree = true).performScrollTo()
+        composeRule.onNode(inDockPreview("$DOCK_APP_TAG:Calculator"), useUnmergedTree = true).performClick()
         composeRule.waitForIdle()
 
         assertEquals(null, shadowOf(composeRule.activity).nextStartedActivity)
@@ -3069,6 +3424,47 @@ class MainActivityRobolectricScreenshotTest {
         )
 
         saveScreenshot("compose_dock_sparse_grid_robolectric.png")
+    }
+
+    @Test
+    fun screenshot_dockNewRowEdgeBar_highlightsHoveredColumn() {
+        val viewModel = composeRule.activity.viewModel
+        viewModel.setDockVisibleIconCount(4)
+        val docked = viewModel.uiState.value.filteredApps.take(4)
+        docked.forEach { app -> viewModel.toggleDock(app, maxDockedApps = 1) }
+        composeRule.waitForIdle()
+
+        val first = docked.first()
+        val third = docked[2]
+        val dockBounds = composeRule.onNodeWithTag(DOCK_CARD_TAG).fetchSemanticsNode().boundsInRoot
+        val firstBounds = composeRule
+            .onNodeWithTag("$DOCK_APP_TAG:${first.displayName}")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val thirdBounds = composeRule
+            .onNodeWithTag("$DOCK_APP_TAG:${third.displayName}")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val longPressMs = android.view.ViewConfiguration.getLongPressTimeout().toLong()
+
+        composeRule.onNodeWithTag("$DOCK_APP_TAG:${first.displayName}").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width / 2f, height / 2f))
+            move(longPressMs + 100)
+            moveBy(
+                androidx.compose.ui.geometry.Offset(
+                    thirdBounds.center.x - firstBounds.center.x,
+                    (dockBounds.bottom - 10f) - firstBounds.center.y,
+                ),
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(DOCK_NEW_ROW_TOP_BAR_TAG).assertExists()
+        composeRule.onNodeWithTag("$DOCK_NEW_ROW_BOTTOM_BAR_TAG:2").assertExists()
+
+        saveScreenshot("compose_dock_new_row_edge_bar_robolectric.png")
+
+        composeRule.onNodeWithTag("$DOCK_APP_TAG:${first.displayName}").performTouchInput { cancel() }
+        composeRule.waitForIdle()
     }
 
     // Regression-shaped invariant: the home layout reserves at least two
@@ -3868,7 +4264,8 @@ class MainActivityRobolectricScreenshotTest {
         // `isWorkProfileConfigured` true → row visible; `isWorkProfileActive`
         // false → Switch reports disabled. Tapping the row surfaces the
         // "Work profile is off" toast.
-        composeRule.onNodeWithTag(WORK_DOCK_ENABLED_SWITCH_TAG).assertIsDisplayed()
+        // Settings grows; scroll rather than depend on the row's position.
+        composeRule.onNodeWithTag(WORK_DOCK_ENABLED_SWITCH_TAG).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag(WORK_DOCK_ENABLED_SWITCH_TAG).assertIsNotEnabled()
     }
 
@@ -3881,7 +4278,8 @@ class MainActivityRobolectricScreenshotTest {
         viewModel.openSettings()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag(WORK_DOCK_ENABLED_SWITCH_TAG).assertIsDisplayed()
+        // Settings grows; scroll rather than depend on the row's position.
+        composeRule.onNodeWithTag(WORK_DOCK_ENABLED_SWITCH_TAG).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag(WORK_DOCK_ENABLED_SWITCH_TAG).assertIsEnabled()
         composeRule.onNodeWithTag(WORK_DOCK_ENABLED_SWITCH_TAG).assertIsOn()
     }
@@ -4054,12 +4452,31 @@ class MainActivityRobolectricScreenshotTest {
                         "app_metadata",
                         "hidden_apps",
                         "renamed_apps",
+                        AppFolderStore.PREFERENCES_NAME,
                     ).forEach { preferenceName ->
                         application
                             .getSharedPreferences(preferenceName, android.content.Context.MODE_PRIVATE)
                             .edit()
                             .clear()
                             .commit()
+                    }
+                    // A fresh install offers app folders on Home. Answer it for
+                    // every test but the one about the offer, so the other
+                    // Home snapshots show the steady state.
+                    if (description.methodName !in listOf(
+                            "screenshot_home_appFoldersOffer",
+                            "appFoldersOffer_goesFirst_thenTheGridOffer",
+                        )
+                    ) {
+                        AppFolderStore(application).isOfferAnswered = true
+                    }
+                    // Likewise the one-time grid offer.
+                    if (description.methodName !in listOf(
+                            "screenshot_home_gridOffer",
+                            "appFoldersOffer_goesFirst_thenTheGridOffer",
+                        )
+                    ) {
+                        DockSettingsStore(application).isGridOfferAnswered = true
                     }
                     // Every other test pins the shipping name, so the recorded
                     // snapshots show what Play users see. This one pins the
@@ -4103,6 +4520,7 @@ class MainActivityRobolectricScreenshotTest {
                     if (description.methodName in listOf(
                             "screenshot_landscape_dockNoSearchBox_hidesBoxWithoutTypingHeadroom",
                             "landscape_pullUpDoesNotRevealSearchWithoutTypingHeadroom",
+                            "screenshot_landscape_floatingKeyboard_keepsSearchBox",
                         )
                     ) {
                         // Pin the typing-headroom gate to the measured-keyboard
@@ -4216,73 +4634,6 @@ class MainActivityRobolectricScreenshotTest {
                 packageManager.addResolveInfoForIntent(launcherIntent, resolveInfo)
                 packageManager.addActivityIcon(componentName, ColorDrawable(OVERFLOW_ICON_COLORS[index % OVERFLOW_ICON_COLORS.size]))
             }
-        }
-    }
-
-    /**
-     * Runs the activity's and the view model's IO work on Robolectric's main
-     * looper instead of a real background thread pool, for the length of one
-     * test.
-     *
-     * This is the only suite that launches the real [MainActivity], so it is
-     * the only one whose view model gets the production `Dispatchers.IO` — every
-     * other test constructs the view model itself and passes a dispatcher it
-     * controls. Real threads there gave a single-threaded Robolectric main
-     * looper a genuine race: a startup app query, an icon load or a widget IPC
-     * completing mid-pass, and outliving the test that started it into the next
-     * one's activity. That is what the intermittent failures in this class were
-     * — `performMeasureAndLayout called during measure layout`, `removeObserver
-     * must be called on the main thread`, and an `assertIsDisplayed()` on a tag
-     * every passing run has (`TODO.md`, "CI").
-     *
-     * A main-looper dispatcher rather than [kotlinx.coroutines.Dispatchers.Unconfined]:
-     * it keeps the asynchrony the tests are written against — `launch` still
-     * returns before its body runs, so a test can still stage work in flight —
-     * while making the body run at a point the suite already synchronizes on,
-     * since `waitForIdle` and `waitUntil` drain that looper. Unconfined would
-     * run each body inline inside its caller, which is a different ordering
-     * again and can re-enter composition.
-     *
-     * Outside `composeRule` in the chain: the activity reads the seam in
-     * `onCreate`, so the override has to be in place before it launches.
-     */
-    private class MainLooperIoDispatcherRule : TestRule {
-        lateinit var dispatcher: MainLooperIoDispatcher
-            private set
-
-        override fun apply(base: Statement, description: Description): Statement =
-            object : Statement() {
-                override fun evaluate() {
-                    val previous = LauncherDispatchers.testOverride
-                    val previousLaunch = LauncherDispatchers.launchTestOverride
-                    dispatcher = MainLooperIoDispatcher()
-                    LauncherDispatchers.testOverride = dispatcher
-                    // A tapped app's start completes inline, so a test can
-                    // assert on the launch stats and cleared query right after.
-                    LauncherDispatchers.launchTestOverride = kotlinx.coroutines.Dispatchers.Unconfined
-                    try {
-                        base.evaluate()
-                    } finally {
-                        LauncherDispatchers.testOverride = previous
-                        LauncherDispatchers.launchTestOverride = previousLaunch
-                    }
-                }
-            }
-    }
-
-    /**
-     * Posts to Robolectric's main looper and counts what it was handed, so a
-     * test can tell a seam that is wired from one that is merely present.
-     */
-    private class MainLooperIoDispatcher : CoroutineDispatcher() {
-        private val delegate = Handler(Looper.getMainLooper()).asCoroutineDispatcher()
-
-        var dispatchCount = 0
-            private set
-
-        override fun dispatch(context: CoroutineContext, block: Runnable) {
-            dispatchCount++
-            delegate.dispatch(context, block)
         }
     }
 
@@ -4421,3 +4772,14 @@ private class RecordingCoroutineDispatcher : CoroutineDispatcher() {
         block.run()
     }
 }
+
+/**
+ * [tag] inside Appearance's preview of Home as a whole. The App list and Dock
+ * sections draw the same cards in their own previews, so a tag alone matches
+ * more than one.
+ */
+private fun inAppListPreview(tag: String): SemanticsMatcher =
+    hasTestTag(tag) and hasAnyAncestor(hasTestTag(SETTINGS_APP_LIST_PREVIEW_TAG))
+
+private fun inDockPreview(tag: String): SemanticsMatcher =
+    hasTestTag(tag) and hasAnyAncestor(hasTestTag(SETTINGS_DOCK_PREVIEW_TAG))

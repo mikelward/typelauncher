@@ -69,7 +69,7 @@ internal object BugReport {
         // up to a few prior-run log files, and share() normally runs in a
         // main-thread UI scope (Codex on PR #592).
         val report = try {
-            withContext(Dispatchers.IO) { payloadCollect(activity, fileSink) }
+            withContext(LauncherDispatchers.io) { payloadCollect(activity, fileSink) }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -213,7 +213,11 @@ internal object BugReport {
             dockIconSizeDp = dockSettings.dockIconSizeDp,
             appListSortOrder = dockSettings.appListSortOrder,
             isAgendaEnabled = dockSettings.isAgendaEnabled,
-            otherSettings = bugReportSettingRows(dockSettings),
+            otherSettings = bugReportSettingRows(
+                settings = dockSettings,
+                appFolders = AppFolderStore(context),
+                playSort = PlaySortStore(context),
+            ),
             dockedAppIds = dockedApps,
             widgetPages = widgetStore.widgetPages,
             homeWidgetIds = widgetStore.homeWidgetIds,
@@ -225,6 +229,7 @@ internal object BugReport {
             log = ::reportLogLines,
             iconCache = AppIconLoader.cacheStats(),
             appListChanges = appListEvents.lines(),
+            kioskLockChanges = kioskLockEvents.lines(),
         )
     }
 
@@ -273,7 +278,7 @@ internal object BugReport {
         // PixelCopy, off-main buffer, age-based prune, recycle). It blocks, so
         // run it off the main thread; it returns the persisted PNG, or null on
         // any failure — a text-only report, never a crash.
-        return withContext(Dispatchers.IO) {
+        return withContext(LauncherDispatchers.io) {
             val file = ReportScreenshot.capture(
                 activity,
                 File(activity.cacheDir, SCREENSHOT_DIR_NAME),
@@ -332,34 +337,51 @@ internal fun Context.findActivity(): Activity? {
  * numbers only — the same privacy floor as [launcherTelemetryKeys]. Reads
  * SharedPreferences, so call it off the main thread.
  */
-internal fun bugReportSettingRows(settings: DockSettingsStore): List<Pair<String, String>> {
+internal fun bugReportSettingRows(
+    settings: DockSettingsStore,
+    appFolders: AppFolderStore? = null,
+    playSort: PlaySortStore? = null,
+): List<Pair<String, String>> {
     val reservation = settings.keyboardReservation
-    return listOf(
-        "Work dock enabled" to settings.isWorkDockEnabled.toString(),
-        "Dock layout" to settings.dockLayout.name,
-        "Keyboard auto-shown" to settings.isKeyboardAutoShown.toString(),
-        "Keyboard reservation" to "${reservation.bottomPx}px (${reservation.source.name})",
-        "Wallpaper shown" to settings.isWallpaperShown.toString(),
-        "Home widgets shown" to settings.isHomeWidgetsShown.toString(),
-        "Kiosk mode" to settings.isKioskMode.toString(),
-        "Kiosk lock" to settings.isKioskLock.toString(),
-        "Kiosk dim when idle" to settings.isKioskDimWhenIdle.toString(),
-        "Kiosk blank at night" to settings.isKioskBlankAtNight.toString(),
-        "Kiosk blank from" to kioskClockTime(settings.kioskBlankStartMinutes),
-        "Kiosk blank until" to kioskClockTime(settings.kioskBlankEndMinutes),
-        "Kiosk blank when idle" to settings.isKioskBlankWhenIdle.toString(),
-        "Kiosk wake on light" to settings.isKioskWakeOnLight.toString(),
-        "Kiosk light wake level" to "${settings.kioskLightWakeLux.roundToInt()} lux",
-        "Contact search enabled" to settings.isContactSearchEnabled.toString(),
-        "Calendar search enabled" to settings.isCalendarSearchEnabled.toString(),
-        "Call method" to settings.callMethod.name,
-        "Theme" to settings.themeMode.name,
-        "Icon shape" to settings.iconShape.name,
-        "Icon theme" to settings.iconTheme.name,
+    return buildList {
+        add("Work dock enabled" to settings.isWorkDockEnabled.toString())
+        add("Dock layout" to settings.dockLayout.name)
+        add("Dock position" to settings.dockPlacement.name)
+        add("Landscape dock position" to settings.landscapeDockPosition.name)
+        add("Letter strip enabled" to settings.isLetterStripEnabled.toString())
+        add("Search bar position" to settings.searchBarPosition.name)
+        if (appFolders != null) {
+            add("App folders enabled" to appFolders.isEnabled.toString())
+            add("AI sort enabled" to appFolders.isAiSortEnabled.toString())
+        }
+        if (playSort != null) {
+            add("Play sort auto-enabled" to playSort.isAutoEnabled.toString())
+        }
+        add("Keyboard auto-shown" to settings.isKeyboardAutoShown.toString())
+        add("Keyboard floating" to settings.isKeyboardFloating.toString())
+        add("Keyboard reservation" to "${reservation.bottomPx}px (${reservation.source.name})")
+        add("Wallpaper shown" to settings.isWallpaperShown.toString())
+        add("Home widgets shown" to settings.isHomeWidgetsShown.toString())
+        add("Kiosk mode" to settings.isKioskMode.toString())
+        add("Kiosk lock" to settings.isKioskLock.toString())
+        add("Kiosk dim when idle" to settings.isKioskDimWhenIdle.toString())
+        add("Kiosk blank at night" to settings.isKioskBlankAtNight.toString())
+        add("Kiosk blank from" to kioskClockTime(settings.kioskBlankStartMinutes))
+        add("Kiosk blank until" to kioskClockTime(settings.kioskBlankEndMinutes))
+        add("Kiosk blank when idle" to settings.isKioskBlankWhenIdle.toString())
+        add("Kiosk wake on light" to settings.isKioskWakeOnLight.toString())
+        add("Kiosk light wake level" to "${settings.kioskLightWakeLux.roundToInt()} lux")
+        add("Contact search enabled" to settings.isContactSearchEnabled.toString())
+        add("Calendar search enabled" to settings.isCalendarSearchEnabled.toString())
+        add("Open with Tellyport" to settings.isTellyportEnabled.toString())
+        add("Call method" to settings.callMethod.name)
+        add("Theme" to settings.themeMode.name)
+        add("Icon shape" to settings.iconShape.name)
+        add("Icon theme" to settings.iconTheme.name)
         // The effective choice, consent gate included — the raw flag can read
         // true on an install that never answered the consent question.
-        "Analytics enabled" to (StoredTelemetryPreferences(settings).isEnabled()?.toString() ?: "unreadable"),
-    )
+        add("Analytics enabled" to (StoredTelemetryPreferences(settings).isEnabled()?.toString() ?: "unreadable"))
+    }
 }
 
 internal fun buildBugReportPayload(
@@ -388,6 +410,7 @@ internal fun buildBugReportPayload(
     widgetProviders: Map<Int, String> = emptyMap(),
     iconCache: AppIconLoader.CacheStats? = null,
     appListChanges: List<String> = emptyList(),
+    kioskLockChanges: List<String> = emptyList(),
 ): String {
     val widgetIds = widgetPages.flatten()
     val timestamp = formatLogTimestamp(nowMillis, zoneId)
@@ -468,6 +491,13 @@ internal fun buildBugReportPayload(
         } else {
             kept.forEach { appendLine(it) }
         }
+        // Likewise for kiosk mode's lock. See [kioskLockEvents].
+        if (kioskLockChanges.isNotEmpty()) {
+            appendLine()
+            val keptLock = boundedLogTail(kioskLockChanges, MAX_KIOSK_LOCK_CHARS)
+            appendLine("--- Kiosk lock (${keptLock.size}, newest last) ---")
+            keptLock.forEach { appendLine(it) }
+        }
     }
     // The log takes whatever the rest of the section left of the app's share,
     // so a short settings dump hands its unused room to the log rather than
@@ -523,6 +553,9 @@ private const val LOG_HEADING_CHARS = 120
 /** Ceiling for the app-list changes section: about fifteen lines. */
 private const val MAX_APP_LIST_CHANGES_CHARS = 1_200
 
+/** Ceiling for the kiosk lock section: about fifteen lines. */
+private const val MAX_KIOSK_LOCK_CHARS = 1_000
+
 /**
  * Room for the launcher's own pinned lines — the home-resolution and
  * home-start markers, a few short lines — on top of the process-exit batch the
@@ -559,17 +592,17 @@ private const val MAX_FAILURE_MESSAGE_CHARS = 300
  * Ceiling for the structured section (build/device/settings/docked apps/widgets),
  * bounded separately from the log so a huge docked-app list can't crowd the log
  * out. What is left of the app's share once the log's pinned reserve, a minimum
- * of recent lines, the app-list changes and the headings are set aside: it is
+ * of recent lines, the app-list changes, the kiosk lock and the headings are set aside: it is
  * the section that degrades most gracefully — a settings dump reads fine
  * truncated, a truncated log tail loses events.
  */
 private val MAX_STRUCTURED_CHARS: Int by lazy {
     DebugReport.APP_SECTION_CHARS - pinnedReserveChars - MIN_RECENT_LOG_CHARS -
-        MAX_APP_LIST_CHANGES_CHARS - LOG_HEADING_CHARS - STRUCTURED_FRAMING_CHARS
+        MAX_APP_LIST_CHANGES_CHARS - MAX_KIOSK_LOCK_CHARS - LOG_HEADING_CHARS - STRUCTURED_FRAMING_CHARS
 }
 
-/** The truncation notice and the app-list changes' heading and blank line. */
-private const val STRUCTURED_FRAMING_CHARS = 200
+/** The truncation notice, and the app-list changes' and kiosk lock's headings and blank lines. */
+private const val STRUCTURED_FRAMING_CHARS = 260
 
 /**
  * A provider as the report names it: the flattened [component], plus the

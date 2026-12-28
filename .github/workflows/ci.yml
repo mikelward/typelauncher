@@ -146,7 +146,7 @@ concurrency:
   # `finalize` is `if: !cancelled()`, so the older one still publishes. This
   # repo publishes its `lanes` verdict from an App, so a stale verdict landing
   # last would overwrite the newer one on a required check.
-  group: ci-${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && format('main-{0}', github.sha) || github.event.pull_request.number || github.ref }}
+  group: ci-${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && 'main' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ !(github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
 
 # Explicitly empty, not omitted — each job below declares the least-privilege
@@ -219,19 +219,21 @@ jobs:
       pull-requests: read
       statuses: read
     outputs:
-      docs_only: ${{ steps.classify.outputs.docs_only }}
+      # Coalesced main pushes may have evicted earlier code commits, so never skip
+      # build/release on push to main based on only the newest commit's diff.
+      docs_only: ${{ github.event_name != 'push' && steps.classify.outputs.docs_only == 'true' }}
       # True when the run's event pushed only re-recorded screenshots onto a
       # head the `lanes` status already vouched for -- the sync-screenshots
       # commit below -- so the heavy jobs skip instead of redoing, on a head
       # that differs only by their own output, everything they just did.
-      generated_only: ${{ steps.classify.outputs.generated_only }}
+      generated_only: ${{ github.event_name != 'push' && steps.classify.outputs.generated_only == 'true' }}
       # Feeds `finalize`'s dispatch-binding check below — a PR-bound
       # dispatch's gate needs the base as it stood before the heavy jobs
       # ran, and this is the only place that moment is ever observed.
       base_sha: ${{ steps.classify.outputs.base_sha }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           # The synthetic merge, not the default pull_request_target
           # resolution (the base branch's tip) and not the head alone:
@@ -308,7 +310,7 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           fetch-depth: 0
           # The synthetic merge, not the default pull_request_target
@@ -326,13 +328,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK
-        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654  # v5.2.0
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@4c125117fe7c5aed11272ec4213f602f012f89f2  # v5
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c  # v5.0.2
         with:
           # Every PR now runs under pull_request_target, which protects the
           # job DEFINITION but not the cache: PR-controlled Gradle code
@@ -346,7 +348,7 @@ jobs:
           cache-read-only: ${{ github.event_name != 'push' }}
 
       # Robolectric's Android runtime (android-all-instrumented, ~200 MB per
-      # SDK level) is fetched from Maven Central into ~/.m2 on first use,
+      # SDK level) is fetched from Maven Central on first use,
       # which setup-gradle's cache doesn't cover: every run downloaded it
       # again, and a failed fetch failed the job before any test ran. Kept
       # here by Robolectric's version, saved only from main pushes, restored
@@ -369,10 +371,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Restore Robolectric's Android runtime
+        # Kept in the checkout, not ~/.m2: self-hosted runners share a home, and one job
+        # unpacking the runtime there crashes another job's tests as they load it.
         id: robolectric-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.m2/repository/org/robolectric
+          path: .m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}-${{ github.job }}
 
       - name: Materialize google-services.json
@@ -410,6 +414,10 @@ jobs:
         # Ahead of the Gradle work because it takes about a second and needs
         # nothing but the checkout.
         run: python3 scripts/publish_github_release_test.py
+      - name: Test the screenshot pixel comparison
+        # scripts/screenshot_drift.py runs in `connected-tests` from main's
+        # revision, so a pull request changing it is only tested here.
+        run: python3 scripts/screenshot_drift_test.py
       - name: Test the shallow-clone deepener
         # scripts/unshallow.sh runs from the session-start hook, which no CI job
         # executes. Pins that a single-branch feature clone comes out complete
@@ -424,6 +432,12 @@ jobs:
         # throwaway git repository, so it tests the text that ships rather
         # than a copy that could drift.
         run: python3 scripts/release_notes_dedup_test.py
+
+      - name: Test the Google Play catalog crawler
+        # scripts/play-catalog/crawl.py runs by hand, never in CI; this pins
+        # that it keeps only popular apps, never searches (robots.txt
+        # disallows it) and resumes where it stopped. Stubbed pages, no network.
+        run: python3 scripts/play-catalog/crawl_test.py
 
       - name: Test the version selection
         # Which versionCode/versionName each build gets, with and without the fixed test
@@ -500,6 +514,8 @@ jobs:
         # A fixed versionCode/versionName keeps a new commit from missing the build cache for
         # all of :app (app/build.gradle.kts, fixedTestVersion). Not on the release build above.
         env:
+          # Where Robolectric looks for its Android runtime (restored above).
+          JAVA_TOOL_OPTIONS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
           ORG_GRADLE_PROJECT_typelauncherFixedVersion: "true"
         run: ./gradlew test
 
@@ -515,7 +531,7 @@ jobs:
         if: success() && github.event_name == 'push' && steps.robolectric-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.m2/repository/org/robolectric
+          path: .m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}-${{ github.job }}
 
       - name: Print failing test details
@@ -543,7 +559,7 @@ jobs:
         # failure means re-running locally — and "fix it blindly" loops
         # waste an iteration each time.
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: unit-test-reports
           path: |
@@ -646,6 +662,8 @@ jobs:
     # Every Gradle run here is a screenshot test: a fixed version keeps them cacheable
     # (app/build.gradle.kts, fixedTestVersion).
     env:
+      # Where Robolectric looks for its Android runtime (restored below).
+      JAVA_TOOL_OPTIONS: -Dmaven.repo.local=${{ github.workspace }}/.m2/repository
       ORG_GRADLE_PROJECT_typelauncherFixedVersion: "true"
     # Read-only, deliberately: this job executes the PR's own Gradle build
     # and test code end to end, and under pull_request_target that code
@@ -665,7 +683,7 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           fetch-depth: 0
           # A same-repo PR checks out the head *branch* (not the merge
@@ -686,14 +704,24 @@ jobs:
           ref: ${{ (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref) || (github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number)) || '' }}
           persist-credentials: false
 
+      - name: Check out the pixel comparison from the workflow's own revision
+        # The workflow's revision (main under pull_request_target), not the
+        # tree checked out above, so a pull request cannot change which
+        # screenshots count as unchanged.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          path: .ci-revision
+          sparse-checkout: scripts
+          persist-credentials: false
+
       - name: Set up JDK
-        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654  # v5.2.0
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@4c125117fe7c5aed11272ec4213f602f012f89f2  # v5
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c  # v5.0.2
         with:
           cache-read-only: ${{ github.event_name != 'push' }}
 
@@ -709,10 +737,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Restore Robolectric's Android runtime
+        # Kept in the checkout, not ~/.m2: self-hosted runners share a home, and one job
+        # unpacking the runtime there crashes another job's tests as they load it.
         id: robolectric-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.m2/repository/org/robolectric
+          path: .m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}-${{ github.job }}
 
       - name: Clear committed snapshots before recording
@@ -865,13 +895,19 @@ jobs:
         # dependency set does.
         run: ./gradlew :app:testDebugUnitTest --tests "app.typelauncher.LicensesScreenshotTest" -Proborazzi.test.record=true
 
+      - name: Keep screenshots whose pixels did not change
+        # A library update can re-encode a PNG without changing a pixel. Put
+        # those back to their committed bytes, so the refresh commit carries
+        # only real changes.
+        run: python3 .ci-revision/scripts/screenshot_drift.py --restore-only app/src/test/snapshots/images
+
       - name: Save Robolectric's Android runtime
         # As in `build`: only once every suite above has passed, and only from
         # pushes, gated on the event rather than the ref.
         if: success() && github.event_name == 'push' && steps.robolectric-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
         with:
-          path: ~/.m2/repository/org/robolectric
+          path: .m2/repository/org/robolectric
           key: robolectric-${{ runner.os }}-${{ steps.robolectric.outputs.version }}-${{ github.job }}
 
       - name: Print failing test details
@@ -888,17 +924,18 @@ jobs:
 
       - name: Upload Roborazzi screenshots
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: roborazzi-screenshots
           path: app/src/test/snapshots/images/
+          retention-days: 1
 
       - name: Upload screenshot test reports
         # JUnit XMLs and HTML reports for the screenshot suite — uploaded
         # even on failure so a CI-only crash leaves diagnostic output
         # behind. Pairs with the same step in the build job.
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: screenshot-test-reports
           path: |
@@ -930,7 +967,7 @@ jobs:
       statuses: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           # The synthetic merge, as `classify` and `finalize` check out.
           ref: ${{ (github.event.pull_request.number || inputs.pr) && format('refs/pull/{0}/merge', github.event.pull_request.number || inputs.pr) || '' }}
@@ -1031,137 +1068,40 @@ jobs:
     # than a file entry.
     secrets: inherit # zizmor: ignore[secrets-inherit]
 
-  # Embeds every snapshot this PR adds or changes, pinned to commit SHAs,
-  # into a single auto-updated PR comment (marker: <!-- screenshot-diff -->)
-  # so reviewers see the visual delta inline without downloading the
-  # artifact. Split out of sync-screenshots into its own job because a
-  # reusable-workflow job can't carry extra steps of its own (see the
-  # comment on that job above) — this job's only input from it is
-  # commit-sha, the resulting head of branch-ref after that job ran
-  # (documented on the hub workflow's own `commit-sha` output: the new
-  # commit if one was pushed, its unchanged current head if there was
-  # nothing to commit, or the last head actually observed if branch-ref
-  # vanished mid-run). Checking out that SHA directly, rather than the local
-  # commit this job made itself the way the old inline version did, means
-  # this never diffs against content that was never actually pushed — the
-  # inline version's own comment used to warn the pinned images could
-  # briefly 404 after a lost race; using the hub's own authoritative output
-  # instead removes that gap entirely.
+  # Calls mikelward/ci-screenshots to build 3-panel Before / After / Diff
+  # composite PNGs for changed snapshots (and upload added snapshots) to
+  # Cloudflare R2 under unguessable content-addressed keys, then embed them in
+  # a single auto-updated PR comment (`<!-- screenshot-diff -->`). Degrades to
+  # a pixel-diff summary table + native GitHub Files Changed links when R2 is
+  # unconfigured or unreachable.
   post-screenshot-diff:
-    name: Post screenshot diffs as a PR comment
-    runs-on: ubuntu-latest
+    name: post-screenshot-diff
     needs: [classify, sync-screenshots]
     # Two ways in. After a sync that pushed (or found nothing to push), as
     # before -- and on the generated lane, where the run this job would have
     # posted from was canceled by the very push it made: the refreshed head
     # is this run's own event head, so the diff is posted from here instead
     # (Codex on #720). `!cancelled()` because sync-screenshots is skipped on
-    # that lane, and a skipped `needs` would otherwise skip this too.
+    # that lane, and same-repo PR gating keeps fork PRs on the generated lane
+    # away from the R2 upload token and pull-requests: write.
     if: >-
       ${{ !cancelled() &&
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       (needs.sync-screenshots.result == 'success' || needs.classify.outputs.generated_only == 'true') }}
-    timeout-minutes: 5
+    uses: mikelward/ci-screenshots/.github/workflows/post-screenshot-diff.yml@main
     permissions:
       contents: read
       pull-requests: write
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
-        with:
-          fetch-depth: 0
-          # The hub's own account of the pushed head, or -- on the generated
-          # lane, where no sync ran -- the head this run was started for,
-          # which IS the refreshed commit.
-          ref: ${{ needs.sync-screenshots.outputs.commit-sha || github.event.pull_request.head.sha }}
-          persist-credentials: false
-
-      - name: Post screenshot diffs as a PR comment
-        # Posted from CI's own token because agent-side tooling can't post
-        # working image embeds.
-        #
-        # continue-on-error: this is a convenience comment, not a gate. A
-        # transient GitHub API hiccup (a non-JSON response breaking the
-        # comment lookup has been seen here) must not turn the whole job
-        # red — the snapshots are already committed and in the
-        # roborazzi-screenshots artifact regardless. Every API call below
-        # still checks its own status and raises a ::warning::, so "no
-        # comment appeared" always has a reason in the job log rather than
-        # being swallowed by continue-on-error.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          BASE_SHA=$(git merge-base HEAD "origin/${GITHUB_BASE_REF}")
-          HEAD_SHA=$(git rev-parse HEAD)
-          mapfile -t entries < <(git diff --name-status "$BASE_SHA" HEAD -- app/src/test/snapshots/images/ | grep -E '^[AM]' || true)
-          if [ ${#entries[@]} -eq 0 ]; then
-            echo "No added or changed screenshots vs merge-base; skipping comment."
-            exit 0
-          fi
-          raw="https://raw.githubusercontent.com/${GITHUB_REPOSITORY}"
-          body="<!-- screenshot-diff -->"$'\n'"## Screenshot diffs"$'\n\n'"Auto-posted by CI. Images pinned to \`${HEAD_SHA:0:7}\` (before images to the merge-base \`${BASE_SHA:0:7}\`)."$'\n'
-          count=0
-          for entry in "${entries[@]}"; do
-            status="${entry%%$'\t'*}"
-            path="${entry#*$'\t'}"
-            name=$(basename "$path")
-            count=$((count+1))
-            # GitHub caps comment bodies at 65536 chars; 20 embeds stays well
-            # under it. The artifact still carries everything.
-            if [ "$count" -gt 20 ]; then
-              body+=$'\n'"_…truncated: more than 20 added/changed screenshots; see the roborazzi-screenshots artifact._"
-              break
-            fi
-            if [ "$status" = "A" ]; then
-              body+=$'\n'"**Added — \`${name}\`**"$'\n\n'"<img src=\"${raw}/${HEAD_SHA}/${path}\" width=\"320\">"$'\n'
-            else
-              body+=$'\n'"**Changed — \`${name}\`**"$'\n\n'"| Before | After |"$'\n'"| --- | --- |"$'\n'"| <img src=\"${raw}/${BASE_SHA}/${path}\" width=\"320\"> | <img src=\"${raw}/${HEAD_SHA}/${path}\" width=\"320\"> |"$'\n'
-            fi
-          done
-          # The lookup can't fail open the way the PATCH/POST below can. Its
-          # result picks update-vs-create, so an error swallowed into an empty
-          # id doesn't lose the comment — it posts a *duplicate* one, and every
-          # later run duplicates again. `gh api` collapses what that needed
-          # into one check: it exits non-zero on an HTTP error *and* on a body
-          # jq can't parse, where `curl -sS | jq` turned either into an empty
-          # id indistinguishable from a genuine no-match and so needed the
-          # status and the parse checked by hand. Either way the answer is
-          # skip, not guess.
-          #
-          # --paginate for the same reason: reading only the first page meant
-          # that past 100 issue comments the marker fell off it and the step
-          # posted a duplicate — the same symptom as a swallowed error, from a
-          # different cause. With --paginate the jq filter runs once per page,
-          # so it emits matching ids as lines and this takes the first rather
-          # than indexing into a single page's array.
-          if ! ids=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" \
-            --jq '.[] | select((.body // "") | startswith("<!-- screenshot-diff -->")) | .id'); then
-            echo "::warning::Could not list PR comments; skipping the screenshot-diff comment rather than risking a duplicate. The snapshots are in the roborazzi-screenshots artifact."
-            exit 0
-          fi
-          existing="${ids%%$'\n'*}"
-          # A failed PATCH/POST can fail open — nothing is duplicated, the
-          # comment just doesn't appear — but it must still say why. `gh api`
-          # exits non-zero and prints the response on a 4xx/5xx (a missing
-          # `pull-requests: write`, a deleted comment id, an over-long body),
-          # so the warning is all this has left to add.
-          if [ -n "$existing" ]; then
-            if gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing}" \
-              -f body="$body" > /dev/null; then
-              echo "Updated screenshot-diff comment ${existing}."
-            else
-              echo "::warning::Could not update screenshot-diff comment ${existing}; the snapshots are in the roborazzi-screenshots artifact."
-            fi
-          else
-            if gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
-              -f body="$body" > /dev/null; then
-              echo "Posted new screenshot-diff comment."
-            else
-              echo "::warning::Could not post the screenshot-diff comment; the snapshots are in the roborazzi-screenshots artifact."
-            fi
-          fi
+    with:
+      snapshot-dir: app/src/test/snapshots/images/
+      head-sha: ${{ needs.sync-screenshots.outputs.commit-sha || github.event.pull_request.head.sha }}
+      base-ref: ${{ github.event.pull_request.base.ref }}
+      pr-number: ${{ github.event.pull_request.number }}
+    # The R2 settings live in the `ci-screenshots` environment, which only the
+    # called workflow's own job declares; `repo setup` (mikelward/repo) puts
+    # them there, and `inherit` is the only way they reach it.
+    secrets: inherit # zizmor: ignore[secrets-inherit]
 
   # The one check the main ruleset requires. Renders the verdict —
   # green only when every heavy job succeeded, or when they were skipped and
@@ -1208,7 +1148,7 @@ jobs:
       statuses: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           # Same reasoning as `classify`'s checkout: the synthetic merge is
           # what keeps this re-derivation reading the same .github/lanes.conf
@@ -1282,7 +1222,7 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           fetch-depth: 0
           # No later step in this job needs to push, and nothing here
@@ -1293,13 +1233,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK
-        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654  # v5.2.0
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961  # v5.7.0
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@4c125117fe7c5aed11272ec4213f602f012f89f2  # v5
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c  # v5.0.2
 
       - name: Materialize google-services.json
         if: env.HAS_GOOGLE_SERVICES == 'true'
@@ -1385,7 +1325,7 @@ jobs:
         # manual seed upload to Play Console. Useful indefinitely afterwards
         # too if a release ever needs to be inspected or re-uploaded by hand.
         if: env.RELEASE_KEYSTORE_FILE != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: app-release-aab
           path: app/build/outputs/bundle/release/app-release.aab
@@ -1455,7 +1395,7 @@ jobs:
       actions: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           fetch-depth: 0
           # No later step in this job needs to push, and nothing here
@@ -1861,16 +1801,38 @@ jobs:
         # Marked a prerelease because this pipeline only ever reaches
         # Play's internal track — nothing here promotes a build to
         # production, so nothing here should claim to.
+        #
+        # Supersession is the script's own check, not this `if:`. Nothing
+        # here reaches Play, so nothing rejects a stale bundle the way
+        # Play's API does, and the Releases page orders by publication time
+        # — so an older push whose deploy runs late would sit on top reading
+        # as current. It asks the release list, which is the record of what
+        # published; folding it into "Build release notes"' guard instead
+        # would be wrong, because that guard keys on a successful *Play*
+        # upload precisely because it doubles as the notes' range base.
+        #
+        # When it finds itself superseded the script sets RELEASE_SUPERSEDED,
+        # and the Play steps below skip on it too: stopping at this step would
+        # leave the older bundle going to Play whenever the newer run's own
+        # upload skipped or failed — which is precisely the case where a
+        # newer prerelease exists and no newer Play release does. This step's
+        # own condition is a superset of theirs, so whenever they run it has
+        # run and the variable is set.
         if: |
           needs.release-build.outputs.signed == 'true' &&
           env.RELEASE_NOTES_SKIP != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.sha }}
+          AAB_PATH: app/build/outputs/bundle/release/app-release.aab
+          ASSET_BASE: typelauncher
         # The body lives in `scripts/publish-github-release.sh`, which
         # `scripts/publish_github_release_test.py` drives against a stubbed
         # `gh` on every pull request. This job cannot run on one, so an
-        # inline body could only ever be verified by merging it.
+        # inline body could only ever be verified by merging it. Nothing in
+        # that script is app-specific: the bundle path and asset base name
+        # come in here, so the file stays byte-identical across the siblings
+        # that publish this way.
         run: scripts/publish-github-release.sh
 
       - name: Compose Play Store release notes
@@ -1881,11 +1843,13 @@ jobs:
         # the layout the action expects. When that earlier step set
         # RELEASE_NOTES_SKIP=true (every commit in the push was ci: /
         # docs / dotfile housekeeping) the gate below skips this and the
-        # upload step.
+        # upload step; so does RELEASE_SUPERSEDED, set by the release step
+        # above.
         if: |
           needs.release-build.outputs.signed == 'true' &&
           env.HAS_PLAY_SA == 'true' &&
-          env.RELEASE_NOTES_SKIP != 'true'
+          env.RELEASE_NOTES_SKIP != 'true' &&
+          env.RELEASE_SUPERSEDED != 'true'
         # `deploy` job: writes `PLAY_WHATSNEW_DIR=${RUNNER_TEMP}/whatsnew`. The
         # release-notes text itself goes to a file, never through $GITHUB_ENV;
         # the env write is only the fixed directory path.
@@ -1904,12 +1868,17 @@ jobs:
         # `test:` / `tests:`) or pure docs / dotfile housekeeping
         # (`.github/`, `.claude/`, …) — no Play-worthy
         # "What's new" entry exists, so shipping a release would be
-        # redundant. See docs/play-store-internal-track.md for the Play
-        # Console / service-account setup the upload depends on.
+        # redundant. Skipped too on RELEASE_SUPERSEDED, set by the release
+        # step above when a later push has already published a higher
+        # versionCode: Play accepts an older bundle whenever the newer run's
+        # own upload skipped or failed, so standing down there has to stand
+        # this down as well. See docs/play-store-internal-track.md for the
+        # Play Console / service-account setup the upload depends on.
         if: |
           needs.release-build.outputs.signed == 'true' &&
           env.HAS_PLAY_SA == 'true' &&
-          env.RELEASE_NOTES_SKIP != 'true'
+          env.RELEASE_NOTES_SKIP != 'true' &&
+          env.RELEASE_SUPERSEDED != 'true'
         uses: r0adkll/upload-google-play@a80b0bcdcfdfcc2d026f2bc73f726760b2cbc967  # post-v1.1.5: fixes DEP0040/DEP0169 Node.js deprecation warnings
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}

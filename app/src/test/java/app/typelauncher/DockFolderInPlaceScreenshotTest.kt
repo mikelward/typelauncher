@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -40,8 +41,13 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36], qualifiers = "w411dp-h914dp-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DockFolderInPlaceScreenshotTest {
-    @get:Rule
+    private val ioDispatcherRule = MainLooperIoDispatcherRule()
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ioDispatcherRule)
+        .around(composeRule)
 
     private val iconDp = 43
     private val columns = 5
@@ -83,10 +89,25 @@ class DockFolderInPlaceScreenshotTest {
         )
     }
 
+    @Test
+    fun twoRowDock_reversedSort_fillsFromTheBottom() {
+        // Same folder under a reversed sort: close bottom-left, App1 beside
+        // it, rows growing up, as the reversed app list lays out.
+        captureInDockCard(
+            name = "two_row_reversed",
+            title = "4 apps, 2-row dock, reversed sort — from the bottom",
+            folder = sampleFolder(4),
+            dockRows = 2,
+            isSortReversed = true,
+        )
+    }
+
     @Composable
     private fun NoopInPlace(
         folder: ResolvedDockFolder,
         modifier: Modifier,
+        visibleRows: Int = 1,
+        isSortReversed: Boolean = false,
     ) {
         DockFolderInPlace(
             folder = folder,
@@ -95,6 +116,8 @@ class DockFolderInPlaceScreenshotTest {
             dockLayout = DockLayout.TitleBelow,
             appIconTag = DOCK_APP_ICON_TAG,
             onClose = {},
+            visibleRows = visibleRows,
+            isSortReversed = isSortReversed,
             onLaunchApp = {},
             onOpenAppInfo = {},
             onRemoveFromFolder = {},
@@ -115,6 +138,7 @@ class DockFolderInPlaceScreenshotTest {
         title: String,
         folder: ResolvedDockFolder,
         dockRows: Int,
+        isSortReversed: Boolean = false,
     ) {
         composeRule.setContent {
             TypeLauncherTheme {
@@ -135,6 +159,8 @@ class DockFolderInPlaceScreenshotTest {
                             NoopInPlace(
                                 folder = folder,
                                 modifier = Modifier.fillMaxSize(),
+                                visibleRows = dockRows,
+                                isSortReversed = isSortReversed,
                             )
                         }
                     }

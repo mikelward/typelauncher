@@ -1,9 +1,14 @@
 package app.typelauncher
 
+import kotlin.math.roundToInt
+
 import android.content.ComponentName
 import android.graphics.drawable.Drawable
 import android.os.UserHandle
 import androidx.compose.runtime.Immutable
+import java.text.Collator
+import java.text.Normalizer
+import java.util.Locale
 
 // Bounds on the derived icon size, which in turn set the "Icons per row"
 // slider's range per screen width (see `dockSlotCountRange`). The floor is the
@@ -117,6 +122,50 @@ internal enum class AppListLayout {
 internal enum class DockLayout {
     IconOnly,
     TitleBelow,
+}
+
+/**
+ * Where the dock sits in a wider-than-portrait (landscape) window.
+ *
+ * - [Bottom] (the default and previous behavior): the dock flattens into one
+ *   reading-order row below the app list (see `landscapeDockPositions`).
+ * - [Right]: the dock flattens into one reading-order column along the right
+ *   edge, so it takes width instead of the short screen's scarce height.
+ * - [BothSides]: with both the personal and work docks showing, the personal
+ *   dock runs down the left edge and the work dock down the right; with one
+ *   dock showing, its column is cut in half, the first half down the left edge
+ *   and the rest down the right (see [splitLandscapeDockPositions]).
+ *
+ * The side columns fit the window's height by shrinking, then wrapping, their
+ * icons (see [sideDockFit]).
+ *
+ * Portrait always keeps the dock at the bottom.
+ */
+/**
+ * Where Home's search bar sits. [Bottom] lays out the app list, dock and
+ * recents bar first and the search bar last, so it rests on the bottom edge
+ * with the keyboard closed and just above the keyboard while it's up.
+ */
+internal enum class SearchBarPosition {
+    Top,
+    Bottom,
+}
+
+/**
+ * Where Home's dock sits in portrait. [Bottom] (the default) puts the personal
+ * dock (and work dock beneath it) below the app list; [Top] puts them above
+ * the app list (below the search bar when the search bar is at the top).
+ * Landscape continues to follow [LandscapeDockPosition].
+ */
+internal enum class DockPlacement {
+    Bottom,
+    Top,
+}
+
+internal enum class LandscapeDockPosition {
+    Bottom,
+    Right,
+    BothSides,
 }
 
 /**
@@ -313,6 +362,101 @@ internal fun landscapeDockPositions(
 }
 
 /**
+ * The two halves of a dock split across both edges of a landscape window
+ * ([LandscapeDockPosition.BothSides]): the flattened reading order (see
+ * [landscapeDockPositions]) is cut in half, the first half — rounded up —
+ * becoming the left strip and the rest the right, each laid out in reading
+ * order across [columnCount] columns (one, unless [sideDockFit] wraps the
+ * strips) counted from row 0. Like the flatten, a pure render-time transform:
+ * the persisted portrait grid is never rewritten.
+ */
+internal fun splitLandscapeDockPositions(
+    occupantIds: List<String>,
+    persistedPositions: Map<String, DockPosition>,
+    portraitColumnCount: Int,
+    columnCount: Int = 1,
+): Pair<Map<String, DockPosition>, Map<String, DockPosition>> {
+    val order = landscapeDockPositions(occupantIds, persistedPositions, portraitColumnCount, 1)
+        .entries
+        .sortedBy { (_, position) -> position.row }
+        .map { (occupantId, _) -> occupantId }
+    val leftCount = (order.size + 1) / 2
+    val columns = columnCount.coerceAtLeast(1)
+    fun strip(ids: List<String>) = ids.withIndex().associate { (index, id) ->
+        id to DockPosition(index / columns, index % columns)
+    }
+    return strip(order.take(leftCount)) to strip(order.drop(leftCount))
+}
+
+// The most icon columns a side-column dock card wraps to (see [sideDockFit]).
+internal const val SIDE_DOCK_MAX_COLUMNS = 2
+
+/**
+ * How a side-column dock ("Landscape dock" Right or Both sides) fits the
+ * window's height: the icon columns each side's cards take ([columns], one
+ * entry per side) and the one icon size every card draws at.
+ */
+internal data class SideDockFit(val columns: List<Int>, val iconSizeDp: Int)
+
+/**
+ * Height, in dp, of one side column's stack of dock cards: [cards] holds each
+ * card's occupant count, top to bottom (an empty card still takes a row, for
+ * its add button), laid out [columns] wide at [iconSizeDp].
+ */
+internal fun sideDockHeightDp(
+    cards: List<Int>,
+    columns: Int,
+    iconSizeDp: Int,
+    layout: DockLayout,
+    fontScale: Float = 1f,
+): Int {
+    if (cards.isEmpty()) return 0
+    val columnCount = columns.coerceAtLeast(1)
+    val slotDp = dockSlotHeightDp(iconSizeDp, layout, fontScale)
+    val cardsDp = cards.sumOf { count ->
+        val rows = (count.coerceAtLeast(1) + columnCount - 1) / columnCount
+        SECTION_CARD_PADDING_DP * 2 + rows * slotDp + (rows - 1) * DOCK_ITEM_SPACING_DP
+    }
+    return cardsDp + (cards.size - 1) * HOME_CARD_SPACING_DP
+}
+
+/**
+ * Fits the side-column dock into [availableHeightDp]. [sides] holds each side
+ * column's cards, as [sideDockHeightDp] takes them: one side for Right, two for
+ * Both sides.
+ *
+ * The icons shrink to fit — from [maxIconSizeDp] (the "Icons per row" size)
+ * down to [MIN_DOCK_APP_ICON_SIZE_DP] — rather than clip. When even the
+ * minimum doesn't fit in one column, that side's cards wrap to two columns,
+ * which halves the rows and so lets the icons grow back, then shrink again as
+ * more apps arrive. Past two columns at the minimum, the cards keep that and
+ * scroll. Each side takes only the columns it needs, so a two-column personal
+ * dock can sit opposite a one-column work dock, but every side shares the one
+ * size: the largest that fits every side in its columns.
+ */
+internal fun sideDockFit(
+    availableHeightDp: Int,
+    sides: List<List<Int>>,
+    maxIconSizeDp: Int,
+    layout: DockLayout,
+    fontScale: Float = 1f,
+): SideDockFit {
+    val minIconSizeDp = MIN_DOCK_APP_ICON_SIZE_DP.coerceAtMost(maxIconSizeDp)
+    fun fits(cards: List<Int>, columns: Int, size: Int) =
+        sideDockHeightDp(cards, columns, size, layout, fontScale) <= availableHeightDp
+    // A side's columns don't depend on the shared size: one that can't fit a
+    // column even at the minimum can't at any size the fit settles on.
+    val columns = sides.map { cards ->
+        (1..SIDE_DOCK_MAX_COLUMNS).firstOrNull { columns -> fits(cards, columns, minIconSizeDp) }
+            ?: SIDE_DOCK_MAX_COLUMNS
+    }
+    val iconSizeDp = (maxIconSizeDp downTo minIconSizeDp).firstOrNull { size ->
+        sides.indices.all { side -> fits(sides[side], columns[side], size) }
+    } ?: minIconSizeDp
+    return SideDockFit(columns, iconSizeDp)
+}
+
+/**
  * Number of columns a dock renders in landscape: the busiest *visible* dock's
  * occupant count, never fewer than [dockIconCount] (the portrait per-row
  * count, so a small dock keeps its portrait slot size) and never more than
@@ -348,20 +492,40 @@ internal sealed interface FolderSlot {
 
 /**
  * Row-major cell assignment for an opened folder of [memberCount] members plus a
- * close tile, packed from the top-left in rank order across [columns] columns
- * (the dock's own row-major fill — highest-ranked app top-left) with the close
- * tile last. The returned list is padded with [FolderSlot.Empty] to a whole last
- * row so every tile keeps its `1 / columns` width; the caller's scroll absorbs
- * any overflow past the dock footprint.
+ * close tile across [columns] columns, in the order the app list uses with
+ * folders off. Normally the members pack from the top-left in rank order (the
+ * dock's own row-major fill, highest-ranked app top-left) with the close tile
+ * last. Under a [reversed] sort, which puts rank 1 nearest the keyboard, it is
+ * the app list's reversed layout: the close tile bottom-left, rank 1 beside it,
+ * rows growing up, with empty rows above to fill the dock's [visibleRows] so the
+ * folder sits at the bottom (the caller then starts scrolled to the bottom).
+ * Every row is padded with [FolderSlot.Empty] so each tile keeps its
+ * `1 / columns` width; the caller's scroll absorbs any overflow past the dock.
  */
 internal fun dockFolderSlots(
     memberCount: Int,
     columns: Int,
+    visibleRows: Int = 1,
+    reversed: Boolean = false,
 ): List<FolderSlot> {
     val cols = columns.coerceAtLeast(1)
     val members: List<FolderSlot> =
         (0 until memberCount.coerceAtLeast(0)).map { index -> FolderSlot.Member(index) }
-    return packedFolderSlots(members + FolderSlot.Close, cols)
+    if (!reversed) return packedFolderSlots(members + FolderSlot.Close, cols)
+    val rows = packedFolderSlots(listOf(FolderSlot.Close) + members, cols).chunked(cols).reversed()
+    val emptyRows = (visibleRows - rows.size).coerceAtLeast(0)
+    return List(emptyRows * cols) { FolderSlot.Empty } + rows.flatten()
+}
+
+/**
+ * How many of a dock's [rowCount] rows show, [pitchPx] apart: all of them unless
+ * the dock is height-capped and scrolls ([maxScrollPx] > 0), when it is the rows
+ * its [viewportPx] window holds.
+ */
+internal fun dockVisibleRowCount(rowCount: Int, maxScrollPx: Int, viewportPx: Int, pitchPx: Float): Int {
+    val rows = rowCount.coerceAtLeast(1)
+    if (maxScrollPx <= 0 || pitchPx <= 0f) return rows
+    return (viewportPx / pitchPx).roundToInt().coerceIn(1, rows)
 }
 
 /** Top-left packing: tiles in order, then [FolderSlot.Empty] to a whole last row. */
@@ -577,6 +741,28 @@ internal fun resolveKeyboardReservation(
  * first frame of the hide animation, so the tray is free to fill the space
  * the keyboard is vacating.
  */
+/**
+ * Whether a keyboard that is up takes no screen space (a floating keyboard,
+ * such as Gboard's floating mode), from one inset reading: `true` when the IME
+ * is visible yet neither its inset nor its animation target rises above the
+ * navigation bar, `false` when it is visible and does rise above it, and
+ * `null` when the IME is not visible (no observation). The animation target
+ * guard keeps the first frames of a docked keyboard's open animation, while
+ * its inset is still 0, from reading as floating; the caller additionally
+ * debounces so only a reading that holds counts.
+ */
+internal fun observeKeyboardFloating(
+    imeVisible: Boolean,
+    imeBottomPx: Int,
+    imeTargetBottomPx: Int,
+    navBottomPx: Int,
+): Boolean? = when {
+    !imeVisible -> null
+    imeBottomPx <= navBottomPx && imeTargetBottomPx <= navBottomPx -> true
+    imeBottomPx > navBottomPx -> false
+    else -> null
+}
+
 internal fun isKeyboardShowingOrAnimatingIn(
     imeVisible: Boolean,
     imeTargetBottomPx: Int,
@@ -616,11 +802,6 @@ internal data class LauncherUiState(
     // A pull-down closes it; a second pull-up re-shows the search keyboard.
     // Reset on app launch / screen change / settings open / resume to Home.
     val isRecentsOpen: Boolean = false,
-    // Bumped each time the launcher returns to a fresh Home via a launcher entry
-    // intent (HOME press / launcher icon); see `returnToLauncherHome`. Transient
-    // Home UI that should not survive leaving and re-entering Home — currently an
-    // open dock-folder grid — observes this token and resets when it changes.
-    val homeReturnToken: Int = 0,
     val widgetIds: List<Int> = emptyList(),
     val widgetPages: List<List<Int>> = listOf(emptyList()),
     // Home's own widget set, top to bottom (also counted in [widgetIds]).
@@ -649,6 +830,10 @@ internal data class LauncherUiState(
     // RemoteViews so the widget recovers promptly. Personal-profile widgets
     // ignore it, so the common case never recreates a host view.
     val workProfileWidgetRefreshToken: Int = 0,
+    // Bumped when WidgetRestoredReceiver remaps widget IDs while this process
+    // is already alive, so MainActivity reloads its stranded/misbound sweeps
+    // against the new IDs.
+    val widgetRestoreToken: Int = 0,
     val availableWidgets: List<WidgetProvider> = emptyList(),
     val isAddingWidget: Boolean = false,
     val isLoadingAvailableWidgets: Boolean = false,
@@ -659,6 +844,8 @@ internal data class LauncherUiState(
     // How each dock slot renders. `IconOnly` (default) preserves the previous
     // launcher behavior; `TitleBelow` adds an `labelSmall` line below each icon.
     val dockLayout: DockLayout = DockLayout.IconOnly,
+    val dockPlacement: DockPlacement = DockPlacement.Bottom,
+    val landscapeDockPosition: LandscapeDockPosition = LandscapeDockPosition.Bottom,
     // See `IconTheme`: `Monochrome` renders icons from their app's monochrome
     // themed-icon glyph in theme colors (API 33+); apps without a monochrome
     // layer keep their normal icon. Applied at rasterization time by
@@ -698,12 +885,65 @@ internal data class LauncherUiState(
     // and whether the settings switch is interactable.
     val isWorkProfileActive: Boolean = false,
     val appListSortOrder: AppListSortOrder = AppListSortOrder.Usage,
+    // "Letter strip" (off by default): while the list sorts by name, a letter
+    // strip down each side of the blank-query list jumps it to a letter. See
+    // [showsLetterStrip].
+    val isLetterStripEnabled: Boolean = false,
+    // "Group apps into folders" (off by default): the blank-query app list
+    // shows folders (see `groupAppList`) above the apps left loose.
+    val isAppFoldersEnabled: Boolean = false,
+    // The folders in use, in list order: built-ins not deleted, the user's
+    // own, then Other (see `activeAppFolders`), and whether any built-in was
+    // deleted, for Settings' "Restore deleted folders".
+    val appFolders: List<AppFolderDef> = activeAppFolders(emptyList(), emptySet()),
+    val hasDeletedAppFolders: Boolean = false,
+    // The folder key the user filed each app into, by app id; null means "no
+    // folder". Apps with no entry follow the AI, then their manifest.
+    val appFolderAssignments: Map<String, String?> = emptyMap(),
+    // Folders whose name the query matches, with their apps; shown above
+    // typed results (see `folderSearchFor`). Empty with a blank query.
+    val searchFolders: List<AppListFolder> = emptyList(),
+    // Whether Home still offers, once, to turn folders on.
+    val isAppFoldersOfferPending: Boolean = false,
+    // Whether Home still offers, once, to show apps as a grid ("Name below").
+    // Home shows one offer at a time, the folders offer first.
+    val isGridOfferPending: Boolean = false,
+    // "Sort with on-device AI": the folder it chose for each app it sorted,
+    // whether this device can run it (AICore is installed), whether it's on,
+    // whether the Other folder still offers it, and what it's doing now.
+    val appFolderAiAssignments: Map<String, String> = emptyMap(),
+    val isAiSortSupported: Boolean = false,
+    val isAiSortEnabled: Boolean = false,
+    val isAiSortOfferPending: Boolean = false,
+    val aiSort: AiSortProgress = AiSortProgress(),
+    // "Sort using Google Play": the Play category found for each package
+    // (empty when it had none), and the offer, progress and result.
+    val playCategories: Map<String, String> = emptyMap(),
+    val playSort: PlaySortState = PlaySortState(),
+    // "Check guessed folders": apps placed only by a guess, not yet offered.
+    val guessCheck: List<InstalledApp> = emptyList(),
+    // The apps "Check guessed folders" is showing, by what guessed them:
+    // apps that could go either way, a word in the name or package, then
+    // the AI. Empty while it's closed.
+    val guessReviewEitherWay: List<InstalledApp> = emptyList(),
+    val guessReviewByName: List<InstalledApp> = emptyList(),
+    val guessReviewByAi: List<InstalledApp> = emptyList(),
+    // Apps only a broad Google Play category placed (Tools, say).
+    val guessReviewByPlay: List<InstalledApp> = emptyList(),
+    // And what nothing could place, for the user to file.
+    val guessReviewUnsorted: List<InstalledApp> = emptyList(),
     // When true (default), the search field auto-focuses on launch and
     // `SearchCard` calls `keyboard.show()` so the user can start typing
     // immediately. When false, the search field renders unfocused and
     // `MainActivity` applies `stateAlwaysHidden` so the keyboard stays down
     // until the user taps the field.
     val isKeyboardAutoShown: Boolean = true,
+    // "Search bar": Top (default) or Bottom. See [SearchBarPosition].
+    val searchBarPosition: SearchBarPosition = SearchBarPosition.Top,
+    // The last settled keyboard took no screen space (see
+    // `observeKeyboardFloating`), so nothing reserves room for it and the
+    // landscape search-box gate counts it as 0dp tall.
+    val isKeyboardFloating: Boolean = false,
     // When true, the empty-query Home shows the device wallpaper in the
     // app-list slot (instead of the browse list) until the user starts typing,
     // and only where the search box is visible; the Widgets and Agenda
@@ -785,6 +1025,13 @@ internal data class LauncherUiState(
     // source. They gate the content sections below.
     val isContactSearchEnabled: Boolean = false,
     val isCalendarSearchEnabled: Boolean = false,
+    // Settings → "Open apps with Tellyport". The row shows only
+    // while Tellyport is installed; the switch reads on only while the stored
+    // flag is on and Tellyport's permission is granted (the toggle requests it).
+    val isTellyportInstalled: Boolean = false,
+    val isTellyportEnabled: Boolean = false,
+    // Whether the user turned down Settings' card offering the setting above.
+    val isTellyportCardDismissed: Boolean = false,
     // Settings → "Analytics". Drives the Settings switch and, through the
     // ViewModel, whether Crashlytics and Performance Monitoring collect at all.
     //
@@ -871,20 +1118,91 @@ internal data class LauncherUiState(
 
 /**
  * The sort order the app list actually renders under, given the persisted
- * "Sort apps by" [persisted] choice and the current landscape [tier].
+ * "Sort apps by" [persisted] choice, the current landscape [tier], and whether
+ * the "Letter strip" setting is on ([letterStrip]).
  *
- * The cramped-landscape [HomeLandscapeTier.Compact] state always sorts by usage
- * with the most-used app at the visual bottom (`UsageReversed`) regardless of
- * the persisted choice: the app list is the only launch surface there (the docks
+ * The cramped-landscape [HomeLandscapeTier.Compact] state sorts by usage with
+ * the most-used app at the visual bottom (`UsageReversed`) regardless of the
+ * persisted choice: the app list is the only launch surface there (the docks
  * are dropped and the search box is hidden), so the most-launched apps belong
- * under the thumb, closest to where a pull-up brings the keyboard. Every other
- * state — all of portrait, and the Full landscape tier — honors [persisted].
+ * under the thumb, closest to where a pull-up brings the keyboard. The one
+ * exception is a name sort with the letter strip on, which keeps its order so
+ * the strip — the way to reach an app when the keyboard doesn't fit — still
+ * shows. Every other state — all of portrait, and the Full and DockNoKeyboard
+ * landscape tiers — honors [persisted].
  */
 internal fun effectiveAppListSortOrder(
     persisted: AppListSortOrder,
     tier: HomeLandscapeTier,
-): AppListSortOrder =
-    if (tier == HomeLandscapeTier.Compact) AppListSortOrder.UsageReversed else persisted
+    letterStrip: Boolean = false,
+): AppListSortOrder = when {
+    tier != HomeLandscapeTier.Compact -> persisted
+    letterStrip && persisted.isAlphabetical -> persisted
+    else -> AppListSortOrder.UsageReversed
+}
+
+/** [effectiveAppListSortOrder] for this state's setting, tier and letter strip. */
+internal fun LauncherUiState.renderedAppListSortOrder(): AppListSortOrder =
+    effectiveAppListSortOrder(appListSortOrder, homeLandscapeTier, isLetterStripEnabled)
+
+/** Whether this order sorts by name, either way up. */
+internal val AppListSortOrder.isAlphabetical: Boolean
+    get() = this == AppListSortOrder.Alphabetical || this == AppListSortOrder.AlphabeticalReversed
+
+/**
+ * Whether the app list shows its letter strip: the setting is on and the list
+ * renders [sortOrder] by name, since a jump needs each letter's apps in one
+ * run. The caller also keeps it to the blank-query list.
+ */
+internal fun showsLetterStrip(enabled: Boolean, sortOrder: AppListSortOrder): Boolean =
+    enabled && sortOrder.isAlphabetical
+
+/**
+ * The first letter of [displayName], uppercased, as the letter strip reads it
+ * (accents kept; [appListLetterSections] decides which letters group together).
+ * Anything that isn't a letter (a digit, a symbol, an empty name) reads as `#`.
+ */
+internal fun appListLetter(displayName: String): String {
+    val first = displayName.trimStart().firstOrNull() ?: return "#"
+    return if (Character.isLetter(first)) first.toString().uppercase() else "#"
+}
+
+/**
+ * The letter strip's entries for an app list in [displayNames] order: each
+ * letter present, in list order, with the index the list jumps to.
+ *
+ * Letters group the way the list is sorted, by [collator] at primary strength
+ * (base letters only): accents join their base letter where the locale sorts
+ * them there (É with E in English) and stay their own letter where it doesn't
+ * (Å after Z in Swedish). A run is labeled with its unaccented base letter
+ * when the locale treats the two as one, else with the letter itself. A
+ * letter whose apps appear in more than one run — docked apps floated to the
+ * top of a dock-hidden list — jumps to its *last* run, the one in the
+ * name-sorted body.
+ */
+internal fun appListLetterSections(
+    displayNames: List<String>,
+    collator: Collator = Collator.getInstance(Locale.getDefault()),
+): List<Pair<String, Int>> {
+    val primary = (collator.clone() as Collator).apply { strength = Collator.PRIMARY }
+    fun label(letter: String): String {
+        val base = Normalizer.normalize(letter, Normalizer.Form.NFD).take(1)
+        return if (base.isNotEmpty() && primary.compare(base, letter) == 0) base else letter
+    }
+    val starts = LinkedHashMap<String, Int>()
+    var previous: String? = null
+    displayNames.forEachIndexed { index, name ->
+        val letter = appListLetter(name)
+        val sameRun = previous != null && primary.compare(letter, previous) == 0
+        if (!sameRun) {
+            val key = label(letter)
+            starts.remove(key)
+            starts[key] = index
+        }
+        previous = letter
+    }
+    return starts.entries.map { (letter, index) -> letter to index }
+}
 
 /**
  * The top match's title and the title indices to bold, for the inline

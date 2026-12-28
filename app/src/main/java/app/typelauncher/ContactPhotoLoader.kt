@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -86,7 +85,7 @@ internal object ContactPhotoLoader {
      * cached bitmap when present and null when the contact has no photo or the
      * blob is unreadable/undecodable. Null results are not cached, so a
      * transient provider failure retries on the next composition. IO and
-     * decode both run on [Dispatchers.IO]; safe to call from a composition's
+     * decode both run on [LauncherDispatchers.io]; safe to call from a composition's
      * `LaunchedEffect`.
      */
     suspend fun load(context: Context, contact: ContactResult, sizePx: Int): ImageBitmap? {
@@ -102,7 +101,7 @@ internal object ContactPhotoLoader {
         // returned either way — the already-composed row may paint it, but
         // nothing retains it.
         val generationAtStart = cacheGeneration.intValue
-        val bitmap = withContext(Dispatchers.IO) { decodePhoto(appContext, uri, sizePx) }
+        val bitmap = withContext(LauncherDispatchers.io) { decodePhoto(appContext, uri, sizePx) }
         if (bitmap != null) {
             synchronized(cacheLock) {
                 if (cacheGeneration.intValue == generationAtStart) cache.put(key, bitmap)

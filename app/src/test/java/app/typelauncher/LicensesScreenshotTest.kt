@@ -22,6 +22,7 @@ import com.mikepenz.aboutlibraries.util.withJson
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -31,14 +32,19 @@ import org.robolectric.annotation.GraphicsMode
  * Screenshot + interaction cover for the Settings → About → Licenses page.
  * The library list is built synchronously from the committed
  * res/raw/aboutlibraries.json so the snapshot is deterministic — production
- * loads the same JSON asynchronously through `rememberLibraries`.
+ * loads the same JSON asynchronously through `produceLibraries`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h914dp-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LicensesScreenshotTest {
-    @get:Rule
+    private val ioDispatcherRule = MainLooperIoDispatcherRule()
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val ruleChain: RuleChain = RuleChain
+        .outerRule(ioDispatcherRule)
+        .around(composeRule)
 
     private fun libraries(): Libs =
         Libs.Builder().withJson(composeRule.activity, R.raw.aboutlibraries).build()
@@ -69,11 +75,14 @@ class LicensesScreenshotTest {
      */
     @Test
     fun licenseDetails_showVersionAndLinkOutToTheLicense() {
+        val bundled = libraries()
+        val library = bundled.libraries.first { it.uniqueId == "androidx.activity:activity" }
+        val versionLabel = "Version ${requireNotNull(library.artifactVersion)}"
         var openedUrl: String? = null
         composeRule.setContent {
             TypeLauncherTheme {
                 LicensesContent(
-                    libraries = libraries(),
+                    libraries = bundled,
                     innerPadding = PaddingValues(0.dp),
                     onBack = {},
                     onOpenLicenseUrl = { openedUrl = it },
@@ -83,7 +92,7 @@ class LicensesScreenshotTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Activity").performClick()
-        composeRule.onNodeWithText("Version 1.13.0").assertIsDisplayed()
+        composeRule.onNodeWithText(versionLabel).assertIsDisplayed()
         // Apache-2.0 §4 asks for attribution, and the license name alone does
         // not carry it — the dialog names who wrote the component too.
         composeRule.onNodeWithText("By The Android Open Source Project").assertIsDisplayed()
@@ -94,7 +103,7 @@ class LicensesScreenshotTest {
         }
 
         composeRule.onNodeWithText("Done").performClick()
-        composeRule.onNodeWithText("Version 1.13.0").assertDoesNotExist()
+        composeRule.onNodeWithText(versionLabel).assertDoesNotExist()
     }
 
     /**
@@ -164,7 +173,7 @@ class LicensesScreenshotTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Version 1.13.0").assertIsDisplayed()
+        composeRule.onNodeWithText("Version ${requireNotNull(library.artifactVersion)}").assertIsDisplayed()
         composeRule.onNodeWithText("By The Android Open Source Project").assertIsDisplayed()
 
         captureSnapshot("compose_license_details_robolectric.png", heightPx = 640)

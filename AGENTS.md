@@ -1,345 +1,175 @@
 ---
 trigger: always_on
 alwaysApply: true
-last_modified: 2026-10-17
+last_modified: 2026-12-22
 ---
 
 # Type Launcher
 
-Android home screen launcher app (Kotlin, single `:app` module). `CLAUDE.md` and `GEMINI.md`
-are symlinks to this file; edit `AGENTS.md` and bump `last_modified`.
+An Android home-screen launcher (Kotlin, single `:app` module). `SPEC.md` holds product
+and architecture decisions, not implementation detail; `TODO.md` the open work;
+`docs/agents-reference.md` the procedures.
 
-**At the start of every session, print the full absolute path of the `AGENTS.md` you loaded
-and its `last_modified` date** (front matter), so a stale or wrong copy is caught first.
+## Fleet conventions
 
-Product and architecture decisions live in `SPEC.md`, open work in `TODO.md`, and the
-procedures behind these rules (CI diagnosis, pre-CI pitfalls, visual diffs, environment) in
-`docs/agents-reference.md`.
+Shared by every mikelward repo and the user-level agent config; canonical in mikelward/conf
+`agents/AGENTS.md`. A repo's Project section overrides it.
 
-Keep this file short — one-liners over essays, **under 24,000 bytes** (`wc -c AGENTS.md`):
-Antigravity caps rule files at 24 KB and silently truncates the tail. State the rule and
-its failure; incident narratives belong in commits. Add a rule the first time
-something bites, rewrite or trim rather than append, and delete rules that stopped biting.
+### This file
 
-## Project documentation
+- **Session start**. At the start of every session, print the full absolute path of the
+  `AGENTS.md` you loaded and its `last_modified` date.
+- **Canonical**. AGENTS.md is canonical; `CLAUDE.md` and `GEMINI.md` point to it. Keep it
+  brief, generic to all agents (noting per-agent exceptions), and under 22,000 bytes.
+  Bump `last_modified` whenever you edit this file.
 
-- Keep `SPEC.md` current when changing product behavior, architecture, persistence,
-  permissions, navigation, or testing strategy.
-- **`SPEC.md` records product, functionality, and architecture decisions, not
-  implementation detail**: *what* the launcher does and *why* (the shapes an icon can take
-  and how `System` resolves, the carousel commit rules, the keyboard-reservation state
-  machine). Exact dp values, private helper names, per-locale wording, which composable holds
-  a flag, or whether a string is translated stay in code ("still true if the implementation
-  were rewritten?"). A change touching only such detail adds no `SPEC.md` line; one that
-  moves the product or architecture states the decision at that altitude and stops.
+### Talking to the user
 
-## Engineering quality bar
+- **Questions**. One at a time; wait for the answer.
+- **Messages**. Send one only for a question, a blocker, something to act on, or a change
+  of plan. No progress reports or narrating events.
+- **Claude Code**. It reliably shows only a turn's last message; put everything there.
+- **Replies**. Short, key point first, ending with open PR links and any pending
+  question.
+- **Commands and URLs**. Give ones that work as pasted, never placeholders: find each
+  value in the repo first, and ask only for those it lacks.
+- **Network access**. If you want access to a host and you can't access it or a mirror,
+  ask the user to allowlist the domain(s) along with the purpose.
 
-Every change holds the line on **correctness, fast loading, and jank-free layouts and
-animations** — hard acceptance criteria: a launcher is the first thing the user sees after
-unlocking and the surface they scroll dozens of times a day.
+### Git
 
-- **Correctness**: matches `SPEC.md` and intent; handles empty state, work profile, locale,
-  configuration change, process death, missing permission; preserves invariants. New
-  behavior gets a unit test, UI a screenshot test wired into CI; a bug fix gets a test that
-  fails before and passes after.
-- **Fast loading**: never block the main thread on disk, IPC, `PackageManager`,
-  `LauncherApps`, `AppWidgetHost`, content resolvers, or any I/O. Cold-start and first-frame
-  paths are sacred: lazy, off-main, cached aggressively (`Cache widget size hints to skip
-  redundant IPCs` / `Defer widget RemoteViews apply during carousel transitions` are the
-  template). A new data source loads asynchronously behind a placeholder.
-- **Jank-free**: hold 60/90/120 Hz with no dropped frames. Avoid recomposition storms
-  (`remember`, `derivedStateOf`, stable types, `key`) and layout thrash (no measuring in
-  draw or reading animated state outside its scope); defer binds, icon loads and IPC during
-  transitions. Touching a `LazyList`, `Pager`, carousel, drag-and-drop or
-  `animate*AsState` / `Transition`: walk a frame through the hot path and flag anything that
-  could cost > 1 ms of main thread per frame.
+- **Branches**. `<agent>/<topic>` off a fresh `origin/main` (fetch by refspec). Never
+  commit to `main`.
+- **Your branches**. Push, force-push with lease, and delete them freely. Ask before
+  touching others', `main`, settings, secrets or paid services.
+- **Commits**. One per logical change; fold in review fixes.
+- **Subjects**. Changelog lines: imperative, the user-visible change, ≤ 70 chars. PR
+  titles match.
+- **Prefixes**. `docs:`, `test:`, `build:`, `refactor:` mark what users won't notice. No
+  `feat:` or `fix:`.
+- **After a merge**. Branch afresh.
+- **Shallow clones**. Unshallow before trusting history or calculating a version code.
+- **Language**. US English everywhere.
 
-Say which pillar you couldn't verify locally ("jank unmeasured — no emulator").
+### Pull requests
 
-## Spacing, padding, and margins
+- **Opening**. Open the PR unasked; update its title and body before each push.
+- **Descriptions**. Scope, rationale and test plan, plus the change's privacy,
+  reliability and cost impact (say "none" where there is none).
+- **TODO.md**. Tick an item off in the PR that implements it, not a follow-up. Don't
+  spend a CI run on trivia.
+- **Watching**. PR events plus one scheduled check (events miss CI success and Codex's
+  👍).
+- **Auto-merge**. Enable it on PRs that target `main`; stack dependent ones.
+- **Base moved**. After a merge, tell open PRs on that base whose body ends with a session
+  URL.
+- **Merge or close**. Answer remaining threads and stop watching.
 
-Measure padding and margins on every UI change; spacing is part of the deliverable.
+### Reviews
 
-- **4dp grid** (`4`, `8`, `12`, `16`, `20`, `24`, `32`, `40`, `48`; commonest 4/8/12/16/24).
-  Reaching for `5`/`7`/`10`/`14`, take the nearest grid value or justify it in a line
-  (baseline alignment, hairline divider). No spacing tokens exist, so check each file you
-  touch: `grep -nE "\\.dp\\b" app/src/main/java/app/typelauncher/ui/<file>.kt`.
-- **Reuse values** from peer composables (`SectionCard.kt`, `HomeScreen.kt`,
-  `WidgetsScreen.kt`) — no 14/16/18 drift on similar elements.
-- **Symmetry by default** (`padding(horizontal = 16.dp, vertical = 8.dp)`); each asymmetry
-  gets a one-sentence justification in the PR or chat.
-- **Verify visually** in the Roborazzi diff (correct dp that renders uneven is still wrong);
-  if screenshot tests can't run, say so and ask for a device check.
-- **Flag inconsistencies outside the diff** (file, line, what's off, fix) without fixing them
-  in the same commit; the user decides.
+- **Codex**. It reviews automatically. Fix, decline with a reason, or defer to `TODO.md`
+  every comment; reply citing the commit, then resolve (use `minimizeComment` with
+  `classifier: RESOLVED` for PR-level `codex-code-review-finding` issue comments).
+- **Merit**. Codex over-reads rules, privacy especially: quote and decline rather than
+  cripple the code. Design changes are the user's call.
+- **Verdict**. 👍 is clean, 👀 is reviewing. Only the code review gates merging: its
+  findings (review comments, PR comments, reviews) block it. Security reviews often
+  hang; don't wait on them.
+- **Hung review**. `@codex review` after five quiet minutes, again an hour later, then
+  tell the user.
+- **After a 👍**. Ask before unneeded changes.
+- **Reports**. Give each review's findings in your next message.
 
-## Git workflow
+### Autonomy
 
-- Assumes `origin`; without remote Git (Codex cloud) continue from the checked-out commit,
-  invent no remote, and say so.
-- **Branch naming**: `<agent>/<short-topic>` — `claude/…` Claude Code, `gemini/…` Gemini /
-  Antigravity, `codex/…` Codex. One topic per branch; never commit to `main`.
-- **Your branches are yours**: create, reset, force-push, delete the ones this session
-  created or was assigned, freely — merged names and reviewed commits included (this file is
-  the standing grant). Don't fold unrelated work into a pinned branch; the pinned name is a
-  default, not a ceiling. Another tool's prefix, anyone else's branch, or yours from another
-  session: check first. `main` is never force-pushed or rewritten.
-- **Sync before you start**: `git fetch origin +refs/heads/main:refs/remotes/origin/main`
-  (`git fetch origin main` leaves single-branch `origin/main` stale), then `git rebase
-  origin/main` before the first commit, even on an existing branch; resolve conflicts rather
-  than abandoning the rebase. Never push on a stale base when a rebase was possible.
-- **Use `git worktree`** when available, one per branch.
-- **Merge cue (`merged` / `I merged` / `landed` / merge webhook) runs hygiene first**: fetch
-  main by refspec, cut a fresh `<agent>/<short-topic>` off `origin/main`, announce it. Without
-  a remote, ask for a synced checkout rather than branching off a stale `main`.
-- **After a merge, take a fresh branch**, not the merged name reset (its remote ref keeps
-  `origin/<branch>..HEAD` spanning merged commits); reset only a sandbox-pinned name. No short
-  check tells merged from unmerged, and `--force-with-lease` is no safety net after a fetch.
-- **Clean history before review and merge** (`git rebase -i origin/main`): no `fix CI` /
-  `address review` / `wip` / reverted-experiment commits — rebase-merge lands every commit on
-  `main` with its own subject, blame and bisect step. `--force-with-lease`, never bare `--force`.
-- **Committer line**: the agent authors; a merge rewrites the committer — expected. Never
-  re-author or amend merged commits, and never raise it: no PR note, chat caveat, or
-  offer to fix.
+- **Fix proactively**. Lint, test, presubmit, CI and review failures, unasked.
+- **Proactive refactors**. Repeated bugs in one area, duplicated code, or a change with
+  twins elsewhere: suggest the redesigned or shared version.
+- **Drive to merge**. Once the details are agreed, see the change through unattended:
+  implement it, open the PR, keep it mergeable (fix CI, answer reviews, rebase when it
+  conflicts or falls behind), and merge once CI is green and Codex 👍s, or let
+  auto-merge.
+- **Drive**. Take `TODO.md` items one at a time and drive each to merge, until done or
+  stopped.
+- **Autopilot**. Drive without asking, logging guesses in `TODO.md` under *Decisions
+  needing review*. Still ask before anything irreversible, outside this repo, or private.
+- **Red baseline**. Fix existing failures first, in their own commit.
+- **Fix fully**. Fix a reported problem's cause, everywhere it occurs (every platform,
+  consumer and copy), not only the case reported.
+- **Pilot first**. For fleet-wide changes, land and verify one repo (CI green and Codex 👍)
+  before fanning out to the rest, so review findings are fixed once instead of across every
+  PR.
+- **Lasting fixes**. Fix the cause in a repo. Don't propose a step that lasts only this
+  session (stopping a service, a setting in this container) or a hand edit to a dotfile:
+  neither persists.
 
-## Commit messages
+### Quality
 
-- **Every commit subject in a push to `main` ships to Play's "What's new"**: `ci.yml` skips
-  prefixed and pure docs/dotfile commits and writes the rest oldest-first into
-  `whatsnew-en-US` as `• ` bullets (always bulleted; repeats once), bodies dropped. The PR
-  title never lands (rebase merge), so title **every** commit for end users.
-- **A prefix promises no user-visible effect** (CI still builds it): `ci:` CI/workflow
-  (snapshot regenerations, action bumps); `docs:` documentation only, `PRIVACY.md` included
-  ("What's new" is a store field nobody sees at update time); `internal:` build config and
-  plumbing; `refactor:` behavior-preserving; `test:` / `tests:` test-only. A commit that also
-  changes production behavior goes bare.
-- **A dependency the app ships is bare** (it changes what the app runs); a test- or build-only
-  bump you write keeps `internal:`; the weekly batch can't tell them apart and lands bare.
-- **Sentence case, plain English, ≤ ~70 characters**: "Fix drag and drop in the dock", not
-  "Arm dock carousel-suppression on long-press" — no internal symbols (`pointerInput`,
-  `RemoteViews`), mechanism detail, or "Defer"/"Gate"/"Arm" imperatives. CI measures the full
-  notes against Play's 500-character cap and drops trailing subjects. Engineering detail
-  (mechanism, bug, file:line) goes in the body.
-- **No model identifier** — never name the coding agent's model or version (`Opus 4.8`,
-  `Sonnet`, `Gemini …`, `claude-*`, `gemini-*`) in a commit, PR, comment, or pushed
-  artifact; keep it to chat. Generic attribution (`Co-Authored-By: Claude` / `Gemini`,
-  `Claude-Session:`, "Generated with Claude Code") is fine.
+- **Tests**. Every behavior change gets one; a bug fix's fails first. Assert behavior,
+  not structure. No sleeps or retries; never disable a failing check.
+- **Docs**. Keep `SPEC.md` and `README.md` current.
+- **CI**. Wait for it before claiming success.
+- **Errors**. Never swallow one silently: every catch logs it with context (no user
+  data), cleans up what the `try` acquired, and handles the case explicitly. To ignore
+  one on purpose, say why in a comment and still log it at debug level.
+- **Logs**. Every process logs that it started, that it ended and how, and each error,
+  where that outlasts it, a logout and a reboot: the journal, or a file under
+  `~/.local/state`. Never only `/tmp`, a runtime directory or `/dev/null`.
+- **Cost**. State the cost and reliability of new dependencies or services up front.
+- **Privacy**. No user data (personal paths, hostnames, tokens, keys, private remotes)
+  leaves this machine; use placeholders.
+- **Portability**. Flag anything that won't run on Linux and macOS.
+- **UI text**. Words a person would say, as few as do the job. Say what a setting does;
+  leave out what works by default, what the screen already shows, and how it works.
+- **Terminology**. Standard domain terms, never coined ones: "Text console layout is
+  Dvorak", not "The text consoles type Dvorak"; "dimming inactive windows", not "the dim".
 
-## Talking to the user
+## Project
 
-- **One question at a time** — in plain chat or the client's question tool
-  (`AskUserQuestion` in Claude Code, `ask_question` in Antigravity). Then stop and wait: no
-  assumed answer, no self-picked "recommended" option, no work on the part it affects. Never
-  ask while the user is typing.
-- **Answer a mid-turn message first**, before any further tool call (except a merge cue,
-  whose hygiene runs first and whose announced switch is the answer).
-- **Keep replies short**; lead with what matters most.
-- **Message only when the user needs to see it** (maintainer, 2026-10-15): each one notifies
-  their phone. Work and listen in silence; speak up for a question or blocker, something to
-  merge or act on, a merge, an autopilot decision (to review when seen, never waited on), or a
-  change from the plan, `SPEC.md` or their instructions, a review-prompted one included.
-  Never for progress (a client's nudge doesn't count), a review or a push alone (its report
-  rides the next message), routine machinery, or a mistake caught and fixed before it reached
-  the repo. The session-start `AGENTS.md` line still opens every session.
-- **End the turn by restating any pending decision** — the last line is the question (or
-  autopilot guess) you're waiting on, written out, every turn until answered. Nothing pending,
-  no line; a scheduled check that finds nothing re-arms silently.
-
-## Error handling
-
-- **Don't silently swallow exceptions.** Every catch **logs** the exception through the
-  usual logger, with sanitized context (*Privacy* applies — "querying activities failed for
-  1 package", never which), **cleans up** what the `try` acquired (closeables,
-  `LauncherApps` / `AppWidgetHost` handles, partial writes, UI state — `use { … }` /
-  `finally`), and **handles the edge case explicitly** (default, null, sentinel, domain
-  exception). Narrow the type or rethrow `CancellationException` first. To ignore a failure
-  (often an uninstalled or work-locked package), say why in a one-line comment and still log
-  at debug.
-
-## Privacy
-
-- **Never put user data in any artifact leaving this machine** (commits, PRs, replies,
-  issues, branches, comments, fixtures, screenshot snapshots, Play Console, logs): name,
-  email or account names, installed-app list, home-screen and dock layout, search history,
-  work-profile contents, device identifiers, widget contents. Record Roborazzi snapshots from
-  fixtures, never a real device's app list. Use `alice@example.com`, `com.example.app`, "App
-  One"; paraphrase bug reports; ask when in doubt.
-
-## Concise copy
-
-Keep strings, dialog and button text, and screen titles to the words the user needs — drop
-framing the surrounding UI implies; justify longer phrasing in the PR.
-
-## Icons
-
-- **Use a standard Material icon by default** (vendored into `LauncherIcons`), not a
-  hand-drawn one; if none clearly fits, or two do, ask first.
-
-## Autonomy
-
-- **Open the PR without being asked** when a branch is ready (this file is the repo owner's
-  standing request), unless told "just commit / no PR yet".
-- **Watch your own PRs by subscription + one scheduled check.** Subscribe on open (automatic
-  in Claude Code, or `subscribe_pr_activity` where `claude-code-remote` exposes it; a client
-  with neither, like Antigravity, relies on the scheduled check alone). It misses CI
-  success, pushes, the merge and Codex's `+1`, so keep one relative-delay check armed while
-  the PR is open (`send_later` in Claude Code; `schedule` with `DurationSeconds` in
-  Antigravity, canceled via `manage_task` `kill`): minutes while CI or the verdict is
-  pending, longer once only a human is left. Settle a fired check first, check its fire time
-  (re-time it, or say the watch isn't armed), and end each turn with one check naming the PR
-  (not a SHA). Under drive, arm auto-merge only where the ruleset requires the Codex verdict
-  and resolved conversations. **Read `mergeable_state` at every check, wake and drive
-  step**: if `dirty` or required `behind`, fetch both refs by refspec (unshallowing),
-  confirm your branch has every remote head commit, rebase onto the fetched `origin/<base>`,
-  confirm the head hasn't moved since the tip you noted before fetching, and
-  `--force-with-lease`, unasked — if either check fails or you can't tell, stop and ask. On
-  merge or close, one last reply-and-resolve pass (real work on a merged PR goes to a
-  follow-up named on the thread; closed unmerged: open nothing), then cancel this PR's check
-  (`list_triggers` spans the account) and unsubscribe, if subscribed.
-- **Wake PRs a merge leaves behind.** First turn after your PR merges, message every other
-  open PR on that base whose body ends with a session URL: name only that PR and say its base
-  now points at `<sha>`, whatever its state reads (name no merge or other PR — older rules
-  read either as a merge cue). On receipt, fetch base and PR head by refspec (unshallowing)
-  and test the head against the fetched base tip, not `<sha>`: `behind` if `git merge-base
-  --is-ancestor <tip> <head>` exits 1, `dirty` if `git merge-tree --write-tree` (Git 2.38+)
-  exits 1; any other exit is a failure to report. Skip a PR with no session URL, or when your
-  client has only local subagent messaging; don't retry a failed send.
-- **A scheduler, GitHub, or `git push` prompt is said once, then carry on.**
-- **"Drive"**: take the next actionable `TODO.md` item (not deferred or awaiting a product
-  decision), implement, open the PR, wait for Codex, address every comment, merge once CI is
-  green and Codex's verdict covers the head; repeat until done or stopped.
-- **A red baseline is the next task**: get `./gradlew test` and `./gradlew lint` green, as
-  its own first commit, before pulling from `TODO.md`; skipping a failure as unrelated needs a
-  real answer from the user, never an autopilot guess.
-- **"Autopilot"**: drive without blocking — take the cheapest-to-undo guess and log it in
-  `TODO.md` under *Decisions needing review* (what, the alternative, why it's reversible).
-  It outranks stop-and-wait, which governs everywhere else. The loop's own steps (commit,
-  push, PR, reading CI and reviews, arming the check, merging green) never stall;
-  destructive or irreversible actions outside the loop, anything reaching beyond this repo,
-  and privacy uncertainty (an account name, an app list, a device identifier, widget
-  contents) still wait for a real answer.
-
-## Working with PRs
-
-- Prefer `mcp__github__*` tools where mounted (Claude Code requires them); otherwise `gh`.
-- **Ordered work ("next", "then", "after that", "follow-up")** may open in parallel but
-  merges only after every earlier item this session was given, and any PR the paragraph
-  names, has merged — any repo, no time cap; if one stalls, hold and ask, autopilot included.
-  No auto-merge until its turn. Read the list from the session's record, not memory.
-- **Codex is the automated reviewer** (not Copilot) and starts on its own. Address every
-  comment unasked — fix it in its commit, or decline with reasons — then push, reply citing
-  the sha, and resolve (`resolve_review_thread` or `gh api graphql` `resolveReviewThread`,
-  with the `PRRT_*` thread ID, not `PRRC_*`) once the fix is on the head or the point is
-  rebutted; anything still to do stays open. Never leave a thread silently dismissed.
-- **Defer a real out-of-scope finding**: push a `TODO.md` entry, reply with its sha (a PR
-  comment when there's no thread), resolve (skipped when threadless); the push re-triggers
-  Codex.
-- **Judge every comment on merit**; a comment citing a rule is a reading of it, and
-  over-strict privacy readings quietly cost capability — quote the rule and decline, leaving
-  genuine conflicts to the maintainer. After a rebuttal, `@codex review` once (or let the next
-  push); escalate if it re-raises or stays silent.
-- **A second verified finding in the same mechanism is a design question**: ask whether a
-  different design deletes the class; a design change is the maintainer's call.
-- **Read the Codex verdict on the PR body** (`issue_read` → reactions: `eyes` reading, `+1`
-  clean, revoked on push; `+1` with green CI is a merge; leave those reactions to Codex).
-  Findings arrive as review comments, top-level comments or reviews: read all three to the
-  last page, plus the `codex` status where required (`updated_at` moving with no reaction
-  usually means unread findings). Findings block the merge until fixed, rebutted or deferred;
-  an acknowledgment isn't an answer. Nothing five minutes after a push: `@codex review`, once.
-- **Once Codex has +1'd a head, make no unnecessary change without asking** (maintainer,
-  2026-10-13): tidy-ups wait for a yes or a follow-up PR; a rebase for `dirty`/required
-  `behind`, a red-CI fix, and drive or autopilot steps proceed unasked.
-- **Report each review in your next message**: commit read (and whether still the head),
-  finding count, one bullet per finding, most blocking first — outranking short replies; ask
-  only the top question.
-- **Refresh the PR title and body with every push — body first** — to match the branch diff;
-  with no PR yet, push, then do it as soon as one is opened. **Link every open PR in the
-  stack, one URL per line.**
-- **UI-affecting PRs carry a visual diff** (`before | after | changed pixels` contact sheet,
-  refreshed every UI push; procedure in `docs/agents-reference.md`).
-- **After every merge to `main`, report the versionCode** — `git rev-list --count
-  origin/main` after a refspec fetch (with `--unshallow` while shallow, or it undercounts):
-  `Need versionCode 72 (b81c23d) or higher to test PR #52's fix`.
-- **"Release notes since N"**: up to five `• ` end-user bullets in one code block for commits
-  N+1..`origin/main` (freshly fetched), ranked by impact, one feature per bullet, reading
-  bodies where a subject is unclear. Skip prefixed, docs and CI commits, dependency bumps
-  (unless nothing else changed — then one bullet), and anything the range added then undid;
-  describe a reworked feature by its final state.
-  Range above, one line below naming what was left out. Offline, only from a complete local
-  `main`, saying it may be behind; a shallow one can't answer.
-- **On a CI failure**, read the failing-tests PR comment first. No comment from `build`
-  means no test failed (unless `report-build-failure` warns it couldn't post one), not a
-  compile error: open the failed step — compile, resource merge, lint (runs after tests), or
-  a missing release secret on `main`. `connected-tests` never comments: if it alone fails
-  and `build` is green, the screenshot suite failed. PR `build` builds
-  `refs/pull/<N>/merge`: reproduce the merge with `origin/main` before bisecting, and check
-  whether the base was already red. Full order in `docs/agents-reference.md`.
-- Skip your own webhook echoes silently — the test is "did *I* just post this body?", not
-  who the author is.
-
-## Cost and reliability
-
-Call out cost and reliability up front for new infrastructure or external calls (third-party
-API, analytics, more Firebase, a fetch on a launch path): dollar figure, failure modes, rate
-limits, latency, what the user sees when it's down — latency on cold start, first frame, a
-scroll or a transition stated against the pillars. Say so when the impact is nil.
-
-## Language and spelling
-
-**US English everywhere** (strings, commits, PRs, comments, KDoc, identifiers, docs) — base
-`values/strings.xml` is `en-US` on Play and subjects feed `whatsnew-en-US`. Watch `color`,
-`-ize`, `behavior`, `center`, `canceled`, `gray`, `dialog`, `license`; framework spellings
-stay. Spelling, not locales: don't create `values-en-rGB/`.
-
-## Translations
-
-The user approves English copy in chat before anything is translated; where the approved
-translation lands (same PR or follow-up) is never a finding, nor is English changed
-alongside its locale entries. A base string shipping ahead of
-its translations gets a per-string
-`tools:ignore="MissingTranslation"` (root `xmlns:tools`) and a `<!-- TODO: translate -->`
-comment above it, both removed at fan-out; a reworded existing key needs only the comment.
-
-## Remote build environments (Cursor Cloud and Claude Code on the web)
-
-- JDK 21 is pre-installed; the SDK lives at `/opt/android-sdk` (`ANDROID_HOME`),
-  pre-installed on Cursor Cloud (`source ~/.bashrc` in non-login shells). In Claude Code on
-  the web, `.claude/hooks/session-start.sh` provisions it and runs `scripts/unshallow.sh`,
-  but only Claude Code invokes the hook automatically: other agents run
-  `scripts/unshallow.sh` themselves and, if `/opt/android-sdk` is empty in a remote
-  container, `CLAUDE_CODE_REMOTE=true .claude/hooks/session-start.sh` (then export
-  `ANDROID_HOME` and `ANDROID_SDK_ROOT` as the path it reports ready: only Claude Code keeps
-  the hook's environment) — never hand-install.
-- `./gradlew assembleDebug` / `test` / `lint` / `clean`. No KVM, so no practical emulator:
-  frame timing and connected tests need a device.
-
-## Testing expectations
-
-- Code changes include unit tests. Run `./gradlew test` and `./gradlew lint` when you can;
-  otherwise check the pre-CI pitfalls below by inspection before pushing and say what was
-  verified by inspection only.
-- **Fix preexisting failures as the first commit** (skipping one needs the user's OK). **No sleeps, retries, or bumped timeouts** for racy tests — make the
-  ordering explicit (advanced test dispatcher, `runTest`, a gate you release). **Never
-  disable a failing check** (test, lint, Roborazzi comparison).
-- **Verify the sandbox before assuming either way**: `command -v sdkmanager`, `ls
-  /opt/android-sdk`, `curl -s -o /dev/null -w "%{http_code}" https://maven.google.com/`
-  (200/302/404 reachable; 403 from the egress TLS-inspection CA blocked — flag it).
-- **UI changes include screenshot tests in `.github/workflows/ci.yml`'s `--tests`
-  allow-list**, one `run:` step per `*ScreenshotTest` class, recording under
-  `app/src/test/snapshots/images/`. CI auto-commits drift to same-repo PR branches (`ci:
-  refresh recorded screenshots`): `git pull` before pushing again; never hand-commit PNGs.
-- **A new screenshot class can't record on its own PR**: `pull_request_target` runs `main`'s
-  allow-list, and the auto-commit deletes hand-committed PNGs. Add captures to a class `main`
-  lists; a new class takes two PRs — class plus its allow-list step (capturing nothing; never
-  the step alone, which fails), then the captures. A `main` push records to the artifact only.
-- **Opaque pre-CI pitfalls** (`docs/agents-reference.md`): copy Compose test imports from a
-  sibling test (`assertExists` and friends are members); escape `'` as `\'` in strings; a new
-  required `@Composable` parameter also needs `ui/Previews.kt`; a `TextField` in a `Dialog`
-  hangs Robolectric — screenshot an extracted `XContent`.
-
-## CI timing
-
-Report a significant slowdown (>25% or >30 s on a job under ~5 min) with its likely cause
-(a heavy dependency, Robolectric cold start, a slow test, a cold cache), comparing job
-totals for the same job on the same kind of ref — PR against PR, `main` against `main`.
+- **Quality bar**. Correct, fast to load, jank-free. Never block the main thread on I/O
+  or system calls, and flag anything that could cost a frame. Say what you couldn't
+  measure.
+- **Spacing**. 4dp grid, values reused from sibling screens, symmetric by default.
+  Verify it in the screenshot diff, and flag inconsistencies outside your change.
+- **UI PRs**. Include a before/after visual diff.
+- **Screenshots**. CI records them. A new screenshot class takes two PRs: the class with
+  its CI step, then the captures.
+- **Build**. `./gradlew test` and `./gradlew lint`; `.claude/hooks/session-start.sh`
+  sets up the SDK. There's no emulator here: frame timing needs a device.
+- **CI failures**. Read the failing-tests comment first; CI builds the PR merged with
+  `main`.
+- **What's new**. Every commit subject in a push to `main` ships to Play's "What's new":
+  `ci.yml` skips prefixed and pure docs/dotfile commits and writes the rest oldest-first
+  into `whatsnew-en-US` as `• ` bullets (repeats once), bodies dropped, trailing ones past
+  Play's 500-character cap cut, so squash supporting commits. The PR title never lands
+  (rebase merge), so title **every** commit like a changelog line (maintainer,
+  2026-10-23): an imperative verb, then the feature in the user's plain words, sentence
+  case, ≤ ~70 characters (`Fix drag and drop in the dock`, not `Arm dock
+  carousel-suppression on long-press`; `Improve …`, `Add …`), an optional parenthetical
+  saying how. No internal symbols, scenario or mechanism: those and file:line go in the
+  body. PR titles and release notes match.
+- **Prefixes**. A prefix promises no user-visible effect, overriding the fleet's list:
+  `ci:` CI/workflow (snapshot regenerations, action bumps); `docs:` documentation only,
+  `PRIVACY.md` included ("What's new" is a store field nobody sees at update time);
+  `internal:` build config and plumbing; `refactor:` behavior-preserving; `test:` /
+  `tests:` test-only. Never `build:`: CI doesn't filter it, so it ships. A commit that also
+  changes production behavior goes bare. A dependency the app ships is bare; a test- or
+  build-only bump you write keeps `internal:` (the weekly batch can't tell them apart and
+  lands bare).
+- **After a merge**. Report the versionCode (`git rev-list --count origin/main` after a
+  refspec fetch, with `--unshallow` while shallow, or it undercounts): `Need versionCode 72
+  (b81c23d) or higher to test PR #52's fix`.
+- **Release notes since N**. Up to five `• ` end-user bullets worded as titles, in one
+  code block for commits N+1..`origin/main` (freshly fetched), one per feature however
+  many commits built it, reading bodies where a subject is unclear. Rank by what the user
+  risks without it (maintainer, 2026-10-23): something broken or wrong first, polish last.
+  Skip prefixed, docs and CI commits, dependency bumps (unless nothing else changed — then
+  one bullet), and anything the range added then undid; a reworked feature by its final
+  state. Range above, one line below naming what was left out. Offline, only from a
+  complete local `main`, saying it may be behind; a shallow one can't answer.
+- **Copy and icons**. Concise copy, standard Material icons.
+- **Translations**. Wait until the maintainer approves the English.
+- **Privacy**. The app list, layout, search history, accounts and widget contents never
+  leave the device; screenshots use fixtures.
+- **Shared script**. `scripts/publish-github-release.sh` is identical across the Android
+  apps: change them all.

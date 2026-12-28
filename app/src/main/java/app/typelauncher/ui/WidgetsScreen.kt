@@ -108,7 +108,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -645,7 +644,7 @@ private fun WidgetPreview(
         // provider's preview would linger next to the new provider's label
         // until the new load lands.
         value = null
-        value = withContext(Dispatchers.IO) { provider.preview(appWidgetManager, context) }
+        value = withContext(LauncherDispatchers.io) { provider.preview(appWidgetManager, context) }
     }
     val preview = loadedPreview
     var generatedInflationFailed by remember(preview?.generated) { mutableStateOf(false) }
@@ -664,7 +663,7 @@ private fun WidgetPreview(
     val previewBitmap by produceState<ImageBitmap?>(null, staticImage, needsStaticImage) {
         value = null
         if (staticImage == null || !needsStaticImage) return@produceState
-        value = withContext(Dispatchers.Default) { staticImage.toBitmap().asImageBitmap() }
+        value = withContext(LauncherDispatchers.default) { staticImage.toBitmap().asImageBitmap() }
     }
     val staticBitmap = previewBitmap
 
@@ -915,7 +914,7 @@ internal fun HostedWidgetCard(
             resolvedProviderInfos[widgetId] = if (resolver != null) {
                 resolver(widgetId)
             } else {
-                withContext(Dispatchers.IO) { appWidgetManager?.getAppWidgetInfo(widgetId) }
+                withContext(LauncherDispatchers.io) { appWidgetManager.getAppWidgetInfo(widgetId) }
             }
         }
     }
@@ -953,7 +952,7 @@ internal fun HostedWidgetCard(
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     scope.launch {
-                        val info = withContext(Dispatchers.IO) { appWidgetManager.getAppWidgetInfo(widgetId) }
+                        val info = withContext(LauncherDispatchers.io) { appWidgetManager.getAppWidgetInfo(widgetId) }
                         // Only publish a real resolution; staying null is a
                         // no-op (no recomposition, observer stays armed).
                         if (info != null) resolvedProviderInfos[widgetId] = info

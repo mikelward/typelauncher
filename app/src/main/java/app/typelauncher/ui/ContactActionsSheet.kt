@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import androidx.core.graphics.drawable.toBitmap
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -378,7 +377,7 @@ private fun AppOrGlyphIcon(iconPackageName: String?, glyph: ContactChannelGlyph?
     val context = LocalContext.current
     var appIcon by remember(iconPackageName) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(iconPackageName) {
-        appIcon = withContext(Dispatchers.IO) {
+        appIcon = withContext(LauncherDispatchers.io) {
             runCatching { context.packageManager.getApplicationIcon(iconPackageName).toBitmap().asImageBitmap() }
                 .getOrNull()
         }

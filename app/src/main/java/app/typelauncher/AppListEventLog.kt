@@ -14,6 +14,8 @@ import java.time.ZoneId
  * only app-list events are recorded, and a run of identical ones (an app that
  * reports itself changed every minute) collapses into one line with a count.
  *
+ * Kiosk mode's lock keeps its own the same way ([kioskLockEvents]).
+ *
  * In memory only, for this process: a restart reloads the whole list anyway.
  * Package names are recorded, as the bug report's app list already shows them
  * — the report's consent dialog names "list of installed apps".

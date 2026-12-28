@@ -1,8 +1,12 @@
 package app.typelauncher
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -52,6 +56,141 @@ class SettingsScreenTest {
             }
         }
         composeRule.waitForIdle()
+    }
+
+    // The card offering "Open apps with Tellyport": Turn on does what the
+    // switch does, Not now dismisses it, and it's gone once the setting is on.
+    @Test
+    fun tellyportCardTurnsTheSettingOnOrGoesAway() {
+        var state by mutableStateOf(LauncherUiState(isTellyportInstalled = true))
+        var turnedOn: Boolean? = null
+        var dismissed = false
+        composeRule.setContent {
+            TypeLauncherTheme {
+                SettingsScreen(
+                    state = state,
+                    innerPadding = PaddingValues(),
+                    onCloseSettings = {},
+                    onRequestDefaultLauncher = {},
+                    onDockEnabledChanged = {},
+                    onAppListLayoutChanged = {},
+                    onDockVisibleIconCountChanged = {},
+                    onAppListSortOrderChanged = {},
+                    onTellyportEnabledChanged = { turnedOn = it },
+                    onUnhideApp = {},
+                    onOpenLauncherAppInfo = {},
+                    onOpenPlayUpdate = {},
+                    onCompletePlayUpdate = {},
+                    onDismissPlayUpdate = {},
+                    onDismissTellyportCard = { dismissed = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(TELLYPORT_CARD_TURN_ON_TAG).performScrollTo().performClick()
+        assertEquals(true, turnedOn)
+        composeRule.onNodeWithTag(TELLYPORT_CARD_DISMISS_TAG).performScrollTo().performClick()
+        assertEquals(true, dismissed)
+
+        state = state.copy(isTellyportEnabled = true)
+        composeRule.onNodeWithTag(TELLYPORT_CARD_TAG).assertDoesNotExist()
+    }
+
+    // "Letter strip" sits under "Sort apps by": its switch reports the setting
+    // and stays live under a usage sort, where a line says when it applies.
+    @Test
+    fun letterStripSwitchTogglesAndSaysWhenItApplies() {
+        var sortOrder by mutableStateOf(AppListSortOrder.Usage)
+        var toggled: Boolean? = null
+        composeRule.setContent {
+            TypeLauncherTheme {
+                SettingsScreen(
+                    state = LauncherUiState(appListSortOrder = sortOrder, isLetterStripEnabled = false),
+                    innerPadding = PaddingValues(),
+                    onCloseSettings = {},
+                    onRequestDefaultLauncher = {},
+                    onDockEnabledChanged = {},
+                    onAppListLayoutChanged = {},
+                    onDockVisibleIconCountChanged = {},
+                    onAppListSortOrderChanged = {},
+                    onLetterStripEnabledChanged = { toggled = it },
+                    onUnhideApp = {},
+                    onOpenLauncherAppInfo = {},
+                    onOpenPlayUpdate = {},
+                    onCompletePlayUpdate = {},
+                    onDismissPlayUpdate = {},
+                )
+            }
+        }
+        val hint = "When sorted by name"
+        composeRule.onNodeWithTag(LETTER_STRIP_SWITCH_TAG).performScrollTo().assertIsOff()
+        composeRule.onNodeWithText(hint).assertExists()
+        composeRule.onNodeWithTag(LETTER_STRIP_SWITCH_TAG).performClick()
+        assertEquals(true, toggled)
+
+        sortOrder = AppListSortOrder.AlphabeticalReversed
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(hint).assertDoesNotExist()
+    }
+
+    // "Search bar" is a Top/Bottom dropdown that reports the picked position.
+    @Test
+    fun searchBarPositionDropdownReportsThePickedPosition() {
+        var picked: SearchBarPosition? = null
+        composeRule.setContent {
+            TypeLauncherTheme {
+                SettingsScreen(
+                    state = LauncherUiState(),
+                    innerPadding = PaddingValues(),
+                    onCloseSettings = {},
+                    onRequestDefaultLauncher = {},
+                    onDockEnabledChanged = {},
+                    onAppListLayoutChanged = {},
+                    onDockVisibleIconCountChanged = {},
+                    onAppListSortOrderChanged = {},
+                    onSearchBarPositionChanged = { picked = it },
+                    onUnhideApp = {},
+                    onOpenLauncherAppInfo = {},
+                    onOpenPlayUpdate = {},
+                    onCompletePlayUpdate = {},
+                    onDismissPlayUpdate = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag(SEARCH_BAR_POSITION_DROPDOWN_TAG).performScrollTo().assertTextContains("Top")
+        composeRule.onNodeWithTag(SEARCH_BAR_POSITION_DROPDOWN_TAG).performClick()
+        composeRule.onNodeWithTag("$SEARCH_BAR_POSITION_OPTION_TAG:${SearchBarPosition.Bottom.name}").performClick()
+        assertEquals(SearchBarPosition.Bottom, picked)
+    }
+
+    // "Dock position" is a Bottom/Top dropdown that reports the picked placement.
+    @Test
+    fun dockPlacementDropdownReportsThePickedPlacement() {
+        var picked: DockPlacement? = null
+        composeRule.setContent {
+            TypeLauncherTheme {
+                SettingsScreen(
+                    state = LauncherUiState(),
+                    innerPadding = PaddingValues(),
+                    onCloseSettings = {},
+                    onRequestDefaultLauncher = {},
+                    onDockEnabledChanged = {},
+                    onAppListLayoutChanged = {},
+                    onDockPlacementChanged = { picked = it },
+                    onDockVisibleIconCountChanged = {},
+                    onAppListSortOrderChanged = {},
+                    onUnhideApp = {},
+                    onOpenLauncherAppInfo = {},
+                    onOpenPlayUpdate = {},
+                    onCompletePlayUpdate = {},
+                    onDismissPlayUpdate = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag(DOCK_PLACEMENT_DROPDOWN_TAG).performScrollTo().assertTextContains("Bottom")
+        composeRule.onNodeWithTag(DOCK_PLACEMENT_DROPDOWN_TAG).performClick()
+        composeRule.onNodeWithTag("$DOCK_PLACEMENT_OPTION_TAG:${DockPlacement.Top.name}").performClick()
+        assertEquals(DockPlacement.Top, picked)
     }
 
     // Regression coverage for the crash prompt's relocation from a Home

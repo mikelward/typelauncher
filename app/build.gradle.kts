@@ -546,6 +546,10 @@ tasks.withType<Test>().configureEach {
     // jdk.internal.access.SharedSecrets, which java.base doesn't export; without this
     // every Robolectric test fails in setup with IllegalAccessException.
     jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
+    // Robolectric keeps a sandbox per SDK and config, each with its own copy of
+    // the app's statics, among them the shipped Google Play catalog (tens of
+    // thousands of entries): Gradle's default 512 MB ran out at 12,000 apps.
+    maxHeapSize = "2g"
     // ManifestUnitTest reads this build script and source files under src/main straight from
     // the working directory: track them as task inputs so the build cache reruns the tests
     // on any edit to them. A file tree over every non-test source set, so a src/debug or
@@ -596,12 +600,13 @@ aboutLibraries {
 }
 
 // The plugin walks the dependency *graph*, so its export still lists nodes that
-// resolve to no bundled artifact: Kotlin-Multiplatform metadata coordinates
-// (e.g. androidx.compose.ui:ui, which selects ...:ui-android) and the
-// org.jetbrains.compose redirect modules that alias to the androidx artifacts on
-// Android. Both would render as duplicate rows. This task regenerates the export
-// and then keeps only the coordinates that resolve to an actual artifact on the
-// release runtime classpath -- i.e. what's really bundled in the APK.
+// resolve to no bundled artifact, and org.jetbrains.compose redirect modules
+// that alias to the androidx artifacts on Android, which would render as
+// duplicate rows. A Kotlin-Multiplatform library is listed once, by its root
+// coordinate (androidx.compose.ui:ui for the bundled ui-android). This task
+// regenerates the export and then keeps only the coordinates that resolve to an
+// actual artifact on the release runtime classpath -- i.e. what's really
+// bundled in the APK.
 @Suppress("UNCHECKED_CAST")
 tasks.register("exportBundledLicenses") {
     description = "Exports open-source attributions filtered to the release APK's bundled artifacts."
@@ -614,6 +619,10 @@ tasks.register("exportBundledLicenses") {
             .artifactView { lenient(true) }.artifacts.artifacts
             .mapNotNull { it.id.componentIdentifier as? org.gradle.api.artifacts.component.ModuleComponentIdentifier }
             .map { "${it.moduleIdentifier.group}:${it.moduleIdentifier.name}" }
+            // The plugin lists a Kotlin-Multiplatform library once, by its root
+            // coordinate (androidx.compose.ui:ui), where the APK bundles its
+            // platform artifact (ui-android).
+            .flatMap { listOf(it, it.removeSuffix("-android"), it.removeSuffix("-jvm")) }
             .toSet()
         val root = groovy.json.JsonSlurper().parse(licensesFile) as MutableMap<String, Any?>
         val libraries = root["libraries"] as List<Map<String, Any?>>
@@ -641,8 +650,35 @@ tasks.register("exportBundledLicenses") {
                 "licenses" to listOf("Apache-2.0"),
                 "funding" to emptyList<Any>(),
             ),
+            // CategoryIcons: the app-list folder icons, copied from the
+            // Material Symbols SVGs in google/material-design-icons.
+            mapOf(
+                "uniqueId" to "com.google:material-symbols",
+                "name" to "Material Symbols",
+                "description" to
+                    "Material Symbols drawn for the app-list folders. The paths are held in the app.",
+                "website" to "https://fonts.google.com/icons",
+                "developers" to listOf(mapOf("name" to "Google")),
+                "organization" to mapOf("name" to "Google"),
+                "scm" to mapOf(
+                    "connection" to "scm:git:https://github.com/google/material-design-icons.git",
+                    "url" to "https://github.com/google/material-design-icons",
+                ),
+                "licenses" to listOf("Apache-2.0"),
+                "funding" to emptyList<Any>(),
+            ),
         )
-        val kept = libraries.filter { (it["uniqueId"] as String) in bundled } +
+        val ids = libraries.map { it["uniqueId"] as String }.filter { it in bundled }.toSet()
+        // An org.jetbrains.compose module that redirects to its androidx namesake
+        // on Android is that library under a second name, so it's left to the
+        // androidx row.
+        val kept = libraries.filter {
+            val id = it["uniqueId"] as String
+            id in bundled && !(
+                id.startsWith("org.jetbrains.compose.") &&
+                    id.replaceFirst("org.jetbrains.compose.", "androidx.compose.") in ids
+                )
+        } +
             vendored.filterNot { entry -> libraries.any { it["uniqueId"] == entry["uniqueId"] } }
         root["libraries"] = kept
         // Prune any license no longer referenced by a kept library.
@@ -690,7 +726,6 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.material)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)
     implementation(libs.firebase.crashlytics)
@@ -701,8 +736,14 @@ dependencies {
     // size. Raster overrides (PNG/JPEG/WEBP) go through Android's
     // `BitmapFactory` instead and don't need this dependency.
     implementation(libs.androidsvg)
+    // On-device Gemini Nano through Android's AICore (Google Maven, ML Kit
+    // terms; beta). Used only by "Sort with on-device AI" to file apps into
+    // app-list folders. Prompts run on the device; ML Kit itself sends Google
+    // usage diagnostics (device model, OS build, languages) once it is used,
+    // so nothing calls it until that opt-in switch is on. See PRIVACY.md.
+    implementation(libs.mlkit.genai.prompt)
     // Reads the committed res/raw/aboutlibraries.json for the Licenses page.
-    // Only `rememberLibraries` and the `Libs`/`Library` model are used -- the
+    // Only `produceLibraries` and the `Libs`/`Library` model are used -- the
     // artifact's own list UI is not.
     implementation(libs.aboutlibraries.compose.m3)
 

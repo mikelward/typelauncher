@@ -5,6 +5,10 @@ import android.content.pm.LauncherApps
 import android.os.Build
 import android.os.UserHandle
 import android.os.UserManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Stable ID this launcher registers its [android.appwidget.AppWidgetHost]
@@ -16,6 +20,22 @@ import android.os.UserManager
  * [WidgetRestoredReceiver] (restore-broadcast filtering).
  */
 internal const val APP_WIDGET_HOST_ID = 1024
+
+/**
+ * Process-local signal emitted by [WidgetRestoredReceiver] after it rewrites
+ * [WidgetStore] on disk. If the launcher process is already running when
+ * [AppWidgetManager.ACTION_APPWIDGET_HOST_RESTORED] arrives, [LauncherViewModel]
+ * observes this counter to reload its in-memory store and re-run widget
+ * reconciliation instead of rendering or overwriting stale pre-restore IDs.
+ */
+internal object WidgetRestoreEvents {
+    private val _generation = MutableStateFlow(0)
+    val generation: StateFlow<Int> = _generation.asStateFlow()
+
+    fun notifyRestored() {
+        _generation.update { it + 1 }
+    }
+}
 
 /**
  * Builds the old-ID → new-ID mapping the platform hands us after a cloud

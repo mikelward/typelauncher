@@ -9,11 +9,12 @@ import android.appwidget.AppWidgetManager
  * `AppWidgetService`.
  *
  * The single piece of state is [pendingWidgetId], the ID of the widget whose
- * bind or configure step is currently in flight. It exists because activity
- * results are not guaranteed to carry `EXTRA_APPWIDGET_ID` back — a configure
- * activity canceled with back returns `RESULT_CANCELED` with null data, and
- * some configure activities return `RESULT_OK` without the extra — so the
- * result handlers fall back to it via [resolveResultWidgetId]. It must
+ * bind or configure step is currently in flight. The result handlers act on
+ * it rather than on the result's `EXTRA_APPWIDGET_ID` (see
+ * [resolveResultWidgetId]): results are not guaranteed to carry the extra
+ * back — a configure activity canceled with back returns `RESULT_CANCELED`
+ * with null data, and some configure activities return `RESULT_OK` without
+ * it — and a configure activity's extra is the widget app's word. It must
  * therefore stay set for the whole life of an in-flight launch: clearing it
  * while a configure activity is foreground (the pre-extraction
  * `MainActivity` bug) turned every data-less configure result into
@@ -91,7 +92,7 @@ internal class WidgetAddFlow(
 
     /** The system bind-permission dialog returned. */
     fun onBindResult(success: Boolean, resultWidgetId: Int?) {
-        val appWidgetId = resolveResultWidgetId(resultWidgetId)
+        val appWidgetId = resolveResultWidgetId(resultWidgetId, trustResult = true)
         if (success && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
             configureOrAdd(appWidgetId)
         } else {
@@ -104,7 +105,7 @@ internal class WidgetAddFlow(
 
     /** The provider's configure activity returned. */
     fun onConfigureResult(success: Boolean, resultWidgetId: Int?) {
-        val appWidgetId = resolveResultWidgetId(resultWidgetId)
+        val appWidgetId = resolveResultWidgetId(resultWidgetId, trustResult = false)
         pendingWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
             return
@@ -138,7 +139,18 @@ internal class WidgetAddFlow(
      * ID when the intent is missing entirely or lacks the extra (in which
      * case `getIntExtra`'s default surfaces here as `INVALID_APPWIDGET_ID`).
      */
-    private fun resolveResultWidgetId(resultWidgetId: Int?): Int =
-        resultWidgetId?.takeIf { it != AppWidgetManager.INVALID_APPWIDGET_ID }
-            ?: pendingWidgetId
+    /**
+     * The widget a result is about: the one in flight whenever there is one.
+     *
+     * The ID a result carries is only a fallback for when the flow lost its
+     * own (see [restorePendingWidgetId]), and only from the system's bind
+     * dialog ([trustResult]). A configure result comes from the widget's own
+     * app, which can name any ID this host owns: trusted, a cancel naming
+     * another widget's ID deleted that widget's binding, another app's
+     * included, and leaked the one actually being added.
+     */
+    private fun resolveResultWidgetId(resultWidgetId: Int?, trustResult: Boolean): Int {
+        if (pendingWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID || !trustResult) return pendingWidgetId
+        return resultWidgetId ?: AppWidgetManager.INVALID_APPWIDGET_ID
+    }
 }

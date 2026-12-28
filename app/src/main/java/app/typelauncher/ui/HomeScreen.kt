@@ -62,11 +62,13 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -85,6 +87,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -101,13 +104,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,6 +125,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -131,6 +140,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -145,6 +156,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
@@ -157,6 +169,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -165,11 +178,11 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowInsetsControllerCompat
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 @Composable
@@ -205,6 +218,7 @@ internal fun HomeScreen(
     dockSuppressedByKeyboard: Boolean = false,
     searchPlaceholderSuffix: String = BuildConfig.SEARCH_PLACEHOLDER_SUFFIX,
     keyboardShowRequests: SharedFlow<Unit> = MutableSharedFlow(),
+    homeReturnEvents: SharedFlow<Unit> = MutableSharedFlow(),
     // "Widgets on home screen" (see `homeWidgetsActive`). Defaulted so direct
     // callers that never turn the setting on need none of them.
     appWidgetHost: AppWidgetHost? = null,
@@ -282,11 +296,35 @@ internal fun HomeScreen(
     // false when the reveal ends. The host pins the keyboard-space reservation
     // while this is true so the home layout doesn't reflow mid-drag.
     onSearchDockRevealChanged: (Boolean) -> Unit = {},
+    // True while any Home drag past touch slop (dock occupant, folder member,
+    // or eligible app-list item) is in flight, false when it ends. The host
+    // pins the keyboard-space reservation during the drag so dismissing the
+    // keyboard never shifts the dock or app list out from under the finger.
+    onHomeDragActiveChanged: (Boolean) -> Unit = {},
     // Raises the soft keyboard again (routed to the search field's focus +
     // show request) when a search-time reveal ends without docking anything.
     onRequestShowKeyboard: () -> Unit = {},
+    // App-list folders: the Home offer's answer, and filing an app.
+    onAppFoldersEnabledChanged: (Boolean) -> Unit = {},
+    onDismissAppFoldersOffer: () -> Unit = {},
+    onMoveAppToFolder: (InstalledApp, String?) -> Unit = { _, _ -> },
+    onCreateAppFolder: (InstalledApp, String, FolderIcon) -> Unit = { _, _, _ -> },
+    onEditAppFolder: (AppFolderDef, String, FolderIcon) -> Unit = { _, _, _ -> },
+    onDeleteAppFolder: (AppFolderDef) -> Unit = {},
+    onMergeAppFolder: (AppFolderDef, AppFolderDef) -> Unit = { _, _ -> },
+    onAiSortEnabledChanged: (Boolean) -> Unit = {},
+    onDismissAiSortOffer: () -> Unit = {},
+    playSortActions: PlaySortActions = PlaySortActions(),
+    onAcceptGridOffer: () -> Unit = {},
+    onDismissGridOffer: () -> Unit = {},
 ) {
     val configuration = LocalConfiguration.current
+    // The app-list folder open in place, by its category's storage key. Closes
+    // whenever Home is re-entered, like an open dock folder.
+    var openAppFolderKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(homeReturnEvents) {
+        homeReturnEvents.collect { openAppFolderKey = null }
+    }
     // Size the dock from the short screen edge (the portrait width), so rotating
     // to landscape keeps the icons at their size instead of ballooning to fill
     // the wider row; the dock row is centered at that size (see `DockCard`),
@@ -306,13 +344,26 @@ internal fun HomeScreen(
     val dockSizing = dockIconSizing(dockReferenceWidthDp, state.dockIconSizeDp)
     val dockIconCount = dockSizing.slotCount
     val dockIconSizeDp = dockSizing.iconSizeDp
+    val isWiderThanPortrait = configuration.screenWidthDp > configuration.screenHeightDp
+    // "Landscape dock" set to Right or Both sides turns the flattened row into a
+    // reading-order column beside the search box and app list (Both sides puts
+    // the personal dock on the left and the work dock on the right, or cuts a
+    // lone dock in half), so the dock takes width instead of the short screen's
+    // scarce height. Portrait ignores the setting.
+    val isDockOnSide = isWiderThanPortrait && state.landscapeDockPosition != LandscapeDockPosition.Bottom
+    val isDockSplit = isWiderThanPortrait && state.landscapeDockPosition == LandscapeDockPosition.BothSides
+    // The size the side-column dock draws its icons at once they shrink to fit
+    // the window's height (see `sideDockFit`), reported from its measure pass;
+    // null until a side column has measured.
+    var sideDockIconSizeDp by remember { mutableStateOf<Int?>(null) }
+    val renderedDockIconSizeDp = if (isDockOnSide) sideDockIconSizeDp ?: dockIconSizeDp else dockIconSizeDp
     // Each surface's rendered size, reported to the view model for the icon warm-up.
     // Computed here rather than there because the dock size is clamped to fit the row
     // and the list size follows the layout setting -- recomputing either off-screen
     // could name a size nothing draws, and warming a size nothing reads warms nothing.
     val iconWarmUpDensity = LocalDensity.current
     val dockFolderCellSizeDp = (
-        (dockIconSizeDp + DOCK_ITEM_VERTICAL_PADDING_DP).dp -
+        (renderedDockIconSizeDp + DOCK_ITEM_VERTICAL_PADDING_DP).dp -
             (DOCK_FOLDER_TILE_PADDING_DP * 2 + DOCK_FOLDER_MINI_GAP_DP).dp
         ) / 2
     val appListIconSizeDp = if (state.appListLayout == AppListLayout.NameBeside) {
@@ -320,11 +371,11 @@ internal fun HomeScreen(
     } else {
         dockIconSizeDp.dp
     }
-    LaunchedEffect(appListIconSizeDp, dockIconSizeDp, dockFolderCellSizeDp, iconWarmUpDensity) {
+    LaunchedEffect(appListIconSizeDp, renderedDockIconSizeDp, dockFolderCellSizeDp, iconWarmUpDensity) {
         with(iconWarmUpDensity) {
             onRenderedIconSizes(
                 appListIconSizeDp.roundToPx().coerceAtLeast(1),
-                dockIconSizeDp.dp.roundToPx().coerceAtLeast(1),
+                renderedDockIconSizeDp.dp.roundToPx().coerceAtLeast(1),
                 dockFolderCellSizeDp.roundToPx().coerceAtLeast(1),
             )
         }
@@ -338,12 +389,13 @@ internal fun HomeScreen(
     // any overflow wraps to a second row, exactly as the portrait grid would.
     // The portrait positions in state are never rewritten; this is a pure
     // render-time reflow (rotating back restores the grid).
-    val isWiderThanPortrait = configuration.screenWidthDp > configuration.screenHeightDp
     val personalDockOccupantIds = state.dockedApps.map { app -> app.id } +
         state.dockFolders.map { folder -> folder.id }
     val workDockOccupantIds = state.workDockedApps.map { app -> app.id } +
         state.workDockFolders.map { folder -> folder.id }
-    val dockColumnCount = if (isWiderThanPortrait) {
+    val dockColumnCount = if (isDockOnSide) {
+        1
+    } else if (isWiderThanPortrait) {
         landscapeDockColumnCount(
             isPersonalDockEnabled = state.isDockEnabled,
             personalDockOccupantCount = personalDockOccupantIds.size,
@@ -364,6 +416,17 @@ internal fun HomeScreen(
         landscapeDockPositions(workDockOccupantIds, state.workDockPositions, dockIconCount, dockColumnCount)
     } else {
         state.workDockPositions
+    }
+    // Both sides: each dock's column cut in half (left, right). Unused otherwise.
+    val personalDockSplitPositions = if (isDockSplit) {
+        splitLandscapeDockPositions(personalDockOccupantIds, state.dockPositions, dockIconCount)
+    } else {
+        emptyMap<String, DockPosition>() to emptyMap()
+    }
+    val workDockSplitPositions = if (isDockSplit) {
+        splitLandscapeDockPositions(workDockOccupantIds, state.workDockPositions, dockIconCount)
+    } else {
+        emptyMap<String, DockPosition>() to emptyMap()
     }
     // In the landscape reflow a rendered `(row, column)` is a flattened view of
     // the portrait grid, so a coordinate-carrying drop (app-list → dock, folder
@@ -386,6 +449,11 @@ internal fun HomeScreen(
     )
 
     val showWorkDock = state.isWorkDockEnabled && state.isWorkProfileActive
+    // Both sides with both docks showing gives each dock a side of its own:
+    // personal down the left edge, work down the right. A lone dock is cut in
+    // half across the two sides instead.
+    val isDockSplitByProfile = isDockSplit && state.isDockEnabled && showWorkDock
+    val isDockHalved = isDockSplit && !isDockSplitByProfile
     // --- Search-time dock reveal (long-press with an active query). ---
     // Typing hides the dock (see `isDockSlotPresent`), which leaves a filtered
     // search hit with no drag-to-dock target. Arming a long-press on a list app
@@ -421,14 +489,23 @@ internal fun HomeScreen(
     // work apps), and a folder member is already docked inside its folder
     // (the store's dock() no-ops for it; moving it out stays the folder
     // popup's explicit action).
-    val latestSearchDockRevealAvailable by rememberUpdatedState<(InstalledApp) -> Boolean>(
+    // A side-column dock stays on screen while typing (see `isDockSlotPresent`),
+    // so there is nothing to reveal.
+    val latestListDragCanDock by rememberUpdatedState<(InstalledApp) -> Boolean>(
         { app ->
             landscapeTier != HomeLandscapeTier.Compact &&
                 !app.isInFolder &&
                 (state.isDockEnabled || (showWorkDock && app.isWorkApp))
         },
     )
+    val latestSearchDockRevealAvailable by rememberUpdatedState<(InstalledApp) -> Boolean>(
+        { app -> !isDockOnSide && latestListDragCanDock(app) },
+    )
     val latestOnSearchDockRevealChanged by rememberUpdatedState(onSearchDockRevealChanged)
+    val latestOnHomeDragActiveChanged by rememberUpdatedState(onHomeDragActiveChanged)
+    DisposableEffect(Unit) {
+        onDispose { latestOnHomeDragActiveChanged(false) }
+    }
     val latestOnRequestShowKeyboard by rememberUpdatedState(onRequestShowKeyboard)
     val latestOnClearQuery by rememberUpdatedState(onClearQuery)
     val latestDockFolders by rememberUpdatedState(state.dockFolders)
@@ -444,6 +521,10 @@ internal fun HomeScreen(
     // it docks/merges into the work store, but only when it's a work app — the
     // work dock holds work apps only (see the drop resolution in onDragEnd).
     var workDockDropTarget by remember { mutableStateOf<DockDropTarget?>(null) }
+    // The left halves' drop geometry under "Both sides" (the targets above then
+    // hold the right halves); null in every other layout.
+    var personalDockDropTargetLeft by remember { mutableStateOf<DockDropTarget?>(null) }
+    var workDockDropTargetLeft by remember { mutableStateOf<DockDropTarget?>(null) }
     // The apps card's bounds in root coordinates, so a dock icon dragged up only
     // undocks when released over the card (not the search field / margins / other
     // dock). Fed by the card itself (not the scrollable list), so it stays valid
@@ -455,9 +536,18 @@ internal fun HomeScreen(
     // slot) so the icon reads as "picked up" into the floating drag overlay rather
     // than left duplicated in place.
     var draggingListAppId by remember { mutableStateOf<String?>(null) }
+    var draggingListApp by remember { mutableStateOf<InstalledApp?>(null) }
+    var draggingListCenter by remember { mutableStateOf<Offset?>(null) }
     val listAppCenters = remember { mutableStateMapOf<String, Offset>() }
+    val density = LocalDensity.current
+    val latestNewRowEdgeInsetPx by rememberUpdatedState(with(density) { DOCK_NEW_ROW_EDGE_INSET_DP.dp.toPx() })
+    val latestNewRowOuterSlopPx by rememberUpdatedState(with(density) { DOCK_NEW_ROW_EDGE_OUTER_SLOP_DP.dp.toPx() })
+    val latestIsWiderThanPortrait by rememberUpdatedState(isWiderThanPortrait)
+    val latestAppListBoundsInRoot by rememberUpdatedState(appListBoundsInRoot)
     val latestPersonalDockDropTarget by rememberUpdatedState(personalDockDropTarget)
     val latestWorkDockDropTarget by rememberUpdatedState(workDockDropTarget)
+    val latestPersonalDockDropTargetLeft by rememberUpdatedState(personalDockDropTargetLeft)
+    val latestWorkDockDropTargetLeft by rememberUpdatedState(workDockDropTargetLeft)
     val latestOnFolderMemberDragFloat by rememberUpdatedState(onFolderMemberDragFloat)
     val latestOnDockAppAtPosition by rememberUpdatedState(onDockAppAtPosition)
     val latestOnDockAppIntoOccupant by rememberUpdatedState(onDockAppIntoOccupant)
@@ -485,16 +575,31 @@ internal fun HomeScreen(
             onDragStart = { app ->
                 listDragOffset = Offset.Zero
                 draggingListAppId = app.id
+                draggingListApp = app
+                draggingListCenter = listAppCenters[app.id]
+                // Dismiss the soft keyboard once a drag actually starts (past
+                // touch slop), pinning the reservation until release so the list
+                // and dock stay steady under the finger. Search-time dock reveal
+                // already hid and pinned on long-press arm.
+                if (!searchDockRevealActive && latestListDragCanDock(app)) {
+                    latestOnHomeDragActiveChanged(true)
+                    latestKeyboardController?.hide()
+                }
             },
             onDrag = { app, delta ->
                 listDragOffset += delta
                 listAppCenters[app.id]?.let { origin ->
-                    latestOnFolderMemberDragFloat(app, origin + listDragOffset)
+                    val center = origin + listDragOffset
+                    draggingListCenter = center
+                    latestOnFolderMemberDragFloat(app, center)
                 }
             },
             onDragEnd = { app, canceled ->
+                latestOnHomeDragActiveChanged(false)
                 latestOnFolderMemberDragFloat(null, Offset.Zero)
                 draggingListAppId = null
+                draggingListApp = null
+                draggingListCenter = null
                 val origin = listAppCenters[app.id]
                 // Folder members never resolve a drop: the store's dock() and
                 // merge are no-ops for an app already inside a folder, so
@@ -519,8 +624,13 @@ internal fun HomeScreen(
                         folders: List<ResolvedDockFolder>,
                         onAtPosition: (String, Int, Int) -> Unit,
                         onIntoOccupant: (String, String) -> Unit,
+                        useOuterSlop: Boolean,
+                        siblingDockBounds: Rect?,
                     ): Boolean {
-                        if (target.bounds?.contains(center) != true) return false
+                        val portraitNewRow = !latestIsWiderThanPortrait &&
+                            target.occupants.values.any { occupantId -> occupantId != app.id }
+                        if (!useOuterSlop && target.bounds?.contains(center) != true) return false
+                        if (useOuterSlop && !portraitNewRow) return false
                         val pitch = dockSlotPitch(target.slotCenters)
                         val mergeRadiusPx = if (pitch.isFinite()) {
                             pitch * DOCK_MERGE_CENTER_RADIUS_FRACTION
@@ -535,6 +645,12 @@ internal fun HomeScreen(
                                 dockSlotCenters = target.slotCenters,
                                 occupantByPosition = target.occupants,
                                 mergeRadiusPx = mergeRadiusPx,
+                                newRowEdgeInsetPx = if (portraitNewRow) latestNewRowEdgeInsetPx else 0f,
+                                newRowOuterSlopPx = if (useOuterSlop && portraitNewRow) latestNewRowOuterSlopPx else 0f,
+                                dockRowCount = target.rowCount,
+                                dockColumnCount = target.columnCount,
+                                appListBounds = latestAppListBoundsInRoot,
+                                siblingDockBounds = siblingDockBounds,
                             )
                         ) {
                             is FolderMemberDropTarget.DockSlot ->
@@ -557,33 +673,42 @@ internal fun HomeScreen(
                         }
                         return true
                     }
-    
-                    val landedOnPersonal = latestPersonalDockDropTarget?.let { target ->
-                        dropOnto(
-                            target,
-                            latestDockFolders,
-                            { appId, row, column ->
-                                // Landscape renders a flattened view of the portrait
-                                // grid, so the rendered cell is redirected to the
-                                // first open portrait cell (see the holder above).
-                                val safeCell = landscapeSafePersonalDockCell
-                                if (safeCell != null) {
-                                    latestOnDockAppAtPosition(appId, safeCell.row, safeCell.column)
-                                } else {
-                                    latestOnDockAppAtPosition(appId, row, column)
-                                }
-                            },
-                            latestOnDockAppIntoOccupant,
-                        )
-                    } ?: false
-                    // The work dock is work-apps-only: a personal app released over it
-                    // falls through (no-op), staying in the list.
-                    val landedOnWork = if (!landedOnPersonal && app.isWorkApp) {
-                        latestWorkDockDropTarget?.let { target ->
+
+                    fun tryDrop(useOuterSlop: Boolean): Boolean {
+                        val landedOnPersonal = listOfNotNull(
+                            latestPersonalDockDropTarget,
+                            latestPersonalDockDropTargetLeft,
+                        ).any { target ->
                             dropOnto(
-                                target,
-                                latestWorkDockFolders,
-                                { appId, row, column ->
+                                target = target,
+                                folders = latestDockFolders,
+                                onAtPosition = { appId, row, column ->
+                                    // Landscape renders a flattened view of the portrait
+                                    // grid, so the rendered cell is redirected to the
+                                    // first open portrait cell (see the holder above).
+                                    val safeCell = landscapeSafePersonalDockCell
+                                    if (safeCell != null) {
+                                        latestOnDockAppAtPosition(appId, safeCell.row, safeCell.column)
+                                    } else {
+                                        latestOnDockAppAtPosition(appId, row, column)
+                                    }
+                                },
+                                onIntoOccupant = latestOnDockAppIntoOccupant,
+                                useOuterSlop = useOuterSlop,
+                                siblingDockBounds = latestWorkDockDropTarget?.bounds,
+                            )
+                        }
+                        if (landedOnPersonal) return true
+                        // The work dock is work-apps-only: a personal app released over it
+                        // falls through (no-op), staying in the list.
+                        return app.isWorkApp && listOfNotNull(
+                            latestWorkDockDropTarget,
+                            latestWorkDockDropTargetLeft,
+                        ).any { target ->
+                            dropOnto(
+                                target = target,
+                                folders = latestWorkDockFolders,
+                                onAtPosition = { appId, row, column ->
                                     val safeCell = landscapeSafeWorkDockCell
                                     if (safeCell != null) {
                                         latestOnDockAppAtWorkDockPosition(appId, safeCell.row, safeCell.column)
@@ -591,17 +716,21 @@ internal fun HomeScreen(
                                         latestOnDockAppAtWorkDockPosition(appId, row, column)
                                     }
                                 },
-                                latestOnDockAppIntoWorkDockOccupant,
+                                onIntoOccupant = latestOnDockAppIntoWorkDockOccupant,
+                                useOuterSlop = useOuterSlop,
+                                siblingDockBounds = latestPersonalDockDropTarget?.bounds,
                             )
-                        } ?: false
-                    } else {
-                        false
+                        }
                     }
+
+                    // Try strict in-card drops first so the two dock cards never compete,
+                    // then fall back to the forgiving outer edge-bar slop on portrait docks.
+                    val landed = tryDrop(useOuterSlop = false) || tryDrop(useOuterSlop = true)
                     // A drop that landed during a search-time reveal clears the
                     // query: the blank-query home (dock included) is the
                     // confirmation, so the keyboard stays down at the disarm
                     // that follows.
-                    if ((landedOnPersonal || landedOnWork) && searchDockRevealActive) {
+                    if (landed && searchDockRevealActive) {
                         searchDockRevealDropLanded = true
                         latestOnClearQuery()
                     }
@@ -650,10 +779,10 @@ internal fun HomeScreen(
     // (64) of chrome while the real chrome is only ~48 — so mirror that ~16dp
     // here, otherwise the last icon wraps to a second row at exact-fit widths.
     // The flattened landscape row is wider (`dockColumnCount`), so the centered
-    // island grows to match.
+    // island grows to match; a side column is as wide as its fitted columns.
     val dockRowSlackDp = DOCK_ITEM_SPACING_DP * 2
-    val dockCardWidthDp = (
-        dockRowContentWidthDp(dockColumnCount, dockIconSizeDp) +
+    fun dockCardWidthDp(columns: Int, iconSizeDp: Int) = (
+        dockRowContentWidthDp(columns, iconSizeDp) +
             dockRowSlackDp + SECTION_CARD_PADDING_DP * 2
         ).dp
     // Custom Layout (not Column) so the dock's max-height constraint is
@@ -691,8 +820,11 @@ internal fun HomeScreen(
     // Editing Home's widgets hides the dock and the recents bar, so the
     // widgets get the room and nothing else on screen invites a tap.
     val isEditingWidgetsOnHome = state.isEditingHomeWidgets && state.destination is LauncherDestination.Home
+    // A side-column dock takes no height from the results, so it stays while
+    // typing (the docked apps also show in the typed results, which never
+    // dedupe them).
     val isDockSlotPresent =
-        bodyReady && state.query.isBlank() && !isEditingWidgetsOnHome &&
+        bodyReady && (state.query.isBlank() || isDockOnSide) && !isEditingWidgetsOnHome &&
             // The contact-actions mode clears the query but is a focused
             // "acting on this contact" surface like an active search, so the dock
             // stays hidden — otherwise it would reappear and take height from the
@@ -714,6 +846,43 @@ internal fun HomeScreen(
     LaunchedEffect(isPersonalDockPresent) {
         if (!isPersonalDockPresent) personalDockDropTarget = null
     }
+    // When a lone dock is halved across Both sides, a half with no occupants
+    // renders no card, except the right half of an empty dock, which keeps the
+    // empty card (and its add hint). A half that renders no card publishes no
+    // drop geometry. A whole dock (any other layout, including a side of its
+    // own) is the "right" card here: it publishes the dock's main geometry.
+    val personalLeftCardShown = isDockHalved && personalDockSplitPositions.first.isNotEmpty()
+    val personalRightCardShown = !isDockHalved ||
+        personalDockSplitPositions.second.isNotEmpty() || personalDockSplitPositions.first.isEmpty()
+    val workLeftCardShown = isDockHalved && workDockSplitPositions.first.isNotEmpty()
+    val workRightCardShown = !isDockHalved ||
+        workDockSplitPositions.second.isNotEmpty() || workDockSplitPositions.first.isEmpty()
+    // Each side column's cards, top to bottom, by occupant count: what
+    // `sideDockFit` fits to the window's height. Empty for a bottom dock.
+    val sideDockCards: List<List<Int>> = when {
+        !isDockOnSide -> emptyList()
+        isDockSplitByProfile -> listOf(listOf(personalDockOccupantIds.size), listOf(workDockOccupantIds.size))
+        isDockHalved -> listOf(
+            listOfNotNull(
+                personalDockSplitPositions.first.size.takeIf { state.isDockEnabled && personalLeftCardShown },
+                workDockSplitPositions.first.size.takeIf { showWorkDock && workLeftCardShown },
+            ),
+            listOfNotNull(
+                personalDockSplitPositions.second.size.takeIf { state.isDockEnabled && personalRightCardShown },
+                workDockSplitPositions.second.size.takeIf { showWorkDock && workRightCardShown },
+            ),
+        )
+        else -> listOf(
+            listOfNotNull(
+                personalDockOccupantIds.size.takeIf { state.isDockEnabled },
+                workDockOccupantIds.size.takeIf { showWorkDock },
+            ),
+        )
+    }
+    LaunchedEffect(isPersonalDockPresent, personalLeftCardShown, personalRightCardShown) {
+        if (!isPersonalDockPresent || !personalLeftCardShown) personalDockDropTargetLeft = null
+        if (!personalRightCardShown) personalDockDropTarget = null
+    }
     // Same presence-based clearing for the work dock: `showWorkDock` stays true
     // while typing or in Compact landscape (which hide the dock card without
     // flipping the flag), so key the clear on the actual rendered presence — not
@@ -722,6 +891,10 @@ internal fun HomeScreen(
     val isWorkDockPresent = (isDockSlotPresent || isSearchDockRevealShowing) && showWorkDock
     LaunchedEffect(isWorkDockPresent) {
         if (!isWorkDockPresent) workDockDropTarget = null
+    }
+    LaunchedEffect(isWorkDockPresent, workLeftCardShown, workRightCardShown) {
+        if (!isWorkDockPresent || !workLeftCardShown) workDockDropTargetLeft = null
+        if (!workRightCardShown) workDockDropTarget = null
     }
     val isHome = state.destination is LauncherDestination.Home
     // The search box is hidden in the cramped-landscape Compact state (it
@@ -809,14 +982,104 @@ internal fun HomeScreen(
     // revealed the box in a landscape state that keeps the keyboard down
     // (Compact or DockNoKeyboard) — a pull-up is an explicit request, so it
     // shows the keyboard even with auto-show off.
-    val autoShowKeyboard = isHome && (
+    // Only while the launcher is on top: composed under Settings for a back
+    // swipe the user may still cancel, it raises no keyboard over Settings.
+    val autoShowKeyboard = isHome && LocalPageOnTop.current && (
         (state.isKeyboardAutoShown && landscapeTier == HomeLandscapeTier.Full) ||
             (searchRevealed && landscapeTier != HomeLandscapeTier.Full)
         )
+    // The AI's choices count only while AI sorting is on; off, the
+    // manifests file the apps again.
+    val aiFolders = if (state.isAiSortEnabled) state.appFolderAiAssignments else emptyMap()
+    // The app list's folders and moves, shared with the dock so a docked
+    // app's menu and Edit dialog show and change its folder too.
+    val appFolderMenu = remember(
+        state.isAppFoldersEnabled,
+        state.appFolders,
+        state.appFolderAssignments,
+        aiFolders,
+        state.playCategories,
+        onMoveAppToFolder,
+        onCreateAppFolder,
+        onEditAppFolder,
+        onDeleteAppFolder,
+        onMergeAppFolder,
+    ) {
+        if (state.isAppFoldersEnabled) {
+            val activeKeys = state.appFolders.mapTo(HashSet()) { it.key }
+            AppFolderMenu(
+                folders = state.appFolders,
+                folderOf = { app ->
+                    effectiveFolderKey(app, activeKeys, state.appFolderAssignments, aiFolders, state.playCategories)
+                },
+                onMove = onMoveAppToFolder,
+                onCreate = onCreateAppFolder,
+                onEdit = onEditAppFolder,
+                onDelete = onDeleteAppFolder,
+                onMerge = onMergeAppFolder,
+            )
+        } else {
+            null
+        }
+    }
+
     // The dock cards (personal above work), shared between the in-layout
     // dock slot (blank query) and the search-time reveal (active query +
     // long-press) — only ever composed in one of the two places at a time.
-    val homeDockCards: @Composable () -> Unit = {
+    // [strip] picks which occupants render: the whole dock (both docks, or one
+    // of them on a side of its own), or one half of a lone dock split across
+    // Both sides. The cards lay out [cardColumns] wide at [cardIconSizeDp];
+    // [cardMinHeight], when set, stretches each card to that height with its
+    // icons centered.
+    val dockCardsColumn: @Composable (
+        strip: DockStrip,
+        cardColumns: Int,
+        cardIconSizeDp: Int,
+        cardMinHeight: Dp?,
+    ) -> Unit = { strip, cardColumns, cardIconSizeDp, cardMinHeight ->
+        // A side column lays its strip out at the fitted column count.
+        val personalPositions = when (strip) {
+            DockStrip.Whole, DockStrip.Personal -> if (isDockOnSide) {
+                landscapeDockPositions(personalDockOccupantIds, state.dockPositions, dockIconCount, cardColumns)
+            } else {
+                personalDockRenderPositions
+            }
+            DockStrip.Left, DockStrip.Right -> splitLandscapeDockPositions(
+                personalDockOccupantIds,
+                state.dockPositions,
+                dockIconCount,
+                cardColumns,
+            ).let { halves -> if (strip == DockStrip.Left) halves.first else halves.second }
+            DockStrip.Work -> emptyMap()
+        }
+        val workPositions = when (strip) {
+            DockStrip.Whole, DockStrip.Work -> if (isDockOnSide) {
+                landscapeDockPositions(workDockOccupantIds, state.workDockPositions, dockIconCount, cardColumns)
+            } else {
+                workDockRenderPositions
+            }
+            DockStrip.Left, DockStrip.Right -> splitLandscapeDockPositions(
+                workDockOccupantIds,
+                state.workDockPositions,
+                dockIconCount,
+                cardColumns,
+            ).let { halves -> if (strip == DockStrip.Left) halves.first else halves.second }
+            DockStrip.Personal -> emptyMap()
+        }
+        val showPersonalCard = state.isDockEnabled && when (strip) {
+            DockStrip.Whole, DockStrip.Personal -> true
+            DockStrip.Left -> personalLeftCardShown
+            DockStrip.Right -> personalRightCardShown
+            DockStrip.Work -> false
+        }
+        val showWorkCard = showWorkDock && when (strip) {
+            DockStrip.Whole, DockStrip.Work -> true
+            DockStrip.Left -> workLeftCardShown
+            DockStrip.Right -> workRightCardShown
+            DockStrip.Personal -> false
+        }
+        val personalWhole = strip == DockStrip.Whole || strip == DockStrip.Personal
+        val workWhole = strip == DockStrip.Whole || strip == DockStrip.Work
         // In a wider-than-portrait window, narrow the dock card(s) to
         // the width their icons occupy and center them, so the gray
         // card sits as an island with the screen background showing in
@@ -825,144 +1088,254 @@ internal fun HomeScreen(
         // is applied to this wrapping Column (the card can't size
         // itself); the surrounding Box centers it. Portrait fills the
         // width exactly as before.
+        //
+        // A side-column dock fills the height it is given and centers its
+        // card(s) vertically in that strip, within thumb reach of a phone
+        // held in landscape.
         val dockColumnModifier = if (isWiderThanPortrait) {
-            Modifier.width(dockCardWidthDp)
+            Modifier.width(dockCardWidthDp(cardColumns, cardIconSizeDp))
         } else {
             Modifier.fillMaxWidth()
         }
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(
-                modifier = dockColumnModifier,
-                verticalArrangement = Arrangement.spacedBy(HOME_CARD_SPACING_DP.dp),
+        CompositionLocalProvider(LocalAppFolderMenu provides appFolderMenu) {
+            Box(
+                modifier = if (isDockOnSide) Modifier.fillMaxHeight() else Modifier.fillMaxWidth(),
+                contentAlignment = if (isDockOnSide) Alignment.Center else Alignment.TopCenter,
             ) {
-                if (state.isDockEnabled) {
-                    DockCard(
-                        dockedApps = state.dockedApps,
-                        dockPositions = personalDockRenderPositions,
-                        dockFolders = state.dockFolders,
-                        dockIconSizeDp = dockIconSizeDp,
-                        dockIconCount = dockColumnCount,
-                        dockLayout = state.dockLayout,
-                        modifier = Modifier.weight(1f, fill = false),
-                        reorderEnabled = !isWiderThanPortrait,
-                        onLaunchApp = onLaunchApp,
-                        onOpenAppInfo = onOpenAppInfo,
-                        onToggleDock = onToggleDock,
-                        onReorderDock = onReorderDock,
-                        onMergeDock = onMergeDock,
-                        onRemoveFromFolder = onRemoveFromDockFolder,
-                        onUndockFromFolder = onUndockFromDockFolder,
-                        onReorderFolderMember = onReorderDockFolderMember,
-                        onMoveFolderMemberToDock = { folderId, appId, row, column ->
-                            // Landscape renders a flattened view of the
-                            // portrait grid, so a member dragged out of a
-                            // folder lands in the first open portrait cell
-                            // rather than writing the rendered cell back.
-                            val safeCell = landscapeSafePersonalDockCell
-                            if (safeCell != null) {
-                                onMoveDockFolderMemberToDock(folderId, appId, safeCell.row, safeCell.column)
+                Column(
+                    modifier = dockColumnModifier,
+                    verticalArrangement = Arrangement.spacedBy(HOME_CARD_SPACING_DP.dp),
+                ) {
+                    if (showPersonalCard) {
+                        val personalExternalDrag = draggingListApp?.takeIf { !isWiderThanPortrait && !it.isInFolder }
+                        DockCard(
+                            dockedApps = if (personalWhole) {
+                                state.dockedApps
                             } else {
-                                onMoveDockFolderMemberToDock(folderId, appId, row, column)
-                            }
-                        },
-                        onMergeFolderMemberInto = onMergeDockFolderMemberInto,
-                        onFolderMemberDragFloat = onFolderMemberDragFloat,
-                        onDockGeometryChanged = { geometry ->
-                            personalDockDropTarget = geometry
-                        },
-                        appListBoundsInRoot = appListBoundsInRoot,
-                        onExplodeFolder = onExplodeDockFolder,
-                        onResetRank = onResetRank,
-                        onRenameApp = onRenameApp,
-                        onSetAppIconOverride = onSetAppIconOverride,
-                        onClearAppIconOverride = onClearAppIconOverride,
-                        onSetAppBadge = onSetAppBadge,
-                        onHideApp = onHideApp,
-                        onUninstallApp = onUninstallApp,
-                        onDragStateChanged = onDockDragChanged,
-                        homeReturnToken = state.homeReturnToken,
-                        showAddButtonHint = state.shouldShowDockAddHint,
-                    )
-                }
-                if (showWorkDock) {
-                    // Match `DockCard`'s own row-count calculation (which
-                    // is `maxOccupiedRow + 1` over the resolved-positions
-                    // map, not just `ceil(size / dockIconCount)`) so a
-                    // sparse persisted layout — e.g. four apps with one
-                    // pinned at row 1 — gets the two-row cap it actually
-                    // needs. Then clamp at `MAX_WORK_DOCK_ROWS`, and at
-                    // 1 on very short viewports where a two-row work
-                    // dock would crowd the personal dock out of the
-                    // slot. Every supported Android phone in normal
-                    // portrait is taller than the threshold; foldable
-                    // narrow modes and old compact phones fall back to
-                    // the previous single-row behaviour.
-                    val maxWorkRows = if (
-                        configuration.screenHeightDp >= SMALL_SCREEN_TWO_ROW_WORK_DOCK_THRESHOLD_DP
-                    ) {
-                        MAX_WORK_DOCK_ROWS
-                    } else {
-                        1
+                                state.dockedApps.filter { app -> app.id in personalPositions }
+                            },
+                            dockPositions = personalPositions,
+                            dockFolders = if (personalWhole) {
+                                state.dockFolders
+                            } else {
+                                state.dockFolders.filter { folder -> folder.id in personalPositions }
+                            },
+                            dockIconSizeDp = cardIconSizeDp,
+                            dockIconCount = cardColumns,
+                            minHeight = cardMinHeight,
+                            dockLayout = state.dockLayout,
+                            isSortReversed = state.appListSortOrder.isReversed,
+                            modifier = Modifier.weight(1f, fill = false),
+                            reorderEnabled = !isWiderThanPortrait,
+                            companionDropTarget = when (strip) {
+                                DockStrip.Whole, DockStrip.Personal, DockStrip.Work -> null
+                                DockStrip.Left -> personalDockDropTarget
+                                DockStrip.Right -> personalDockDropTargetLeft
+                            },
+                            onLaunchApp = onLaunchApp,
+                            onOpenAppInfo = onOpenAppInfo,
+                            onToggleDock = onToggleDock,
+                            onReorderDock = onReorderDock,
+                            onMergeDock = onMergeDock,
+                            onRemoveFromFolder = onRemoveFromDockFolder,
+                            onUndockFromFolder = onUndockFromDockFolder,
+                            onReorderFolderMember = onReorderDockFolderMember,
+                            onMoveFolderMemberToDock = { folderId, appId, row, column ->
+                                // Landscape renders a flattened view of the
+                                // portrait grid, so a member dragged out of a
+                                // folder lands in the first open portrait cell
+                                // rather than writing the rendered cell back.
+                                val safeCell = landscapeSafePersonalDockCell
+                                if (safeCell != null) {
+                                    onMoveDockFolderMemberToDock(folderId, appId, safeCell.row, safeCell.column)
+                                } else {
+                                    onMoveDockFolderMemberToDock(folderId, appId, row, column)
+                                }
+                            },
+                            onMergeFolderMemberInto = onMergeDockFolderMemberInto,
+                            onFolderMemberDragFloat = onFolderMemberDragFloat,
+                            onDockGeometryChanged = { geometry ->
+                                if (strip == DockStrip.Left) {
+                                    personalDockDropTargetLeft = geometry
+                                } else {
+                                    personalDockDropTarget = geometry
+                                }
+                            },
+                            appListBoundsInRoot = appListBoundsInRoot,
+                            siblingDockBoundsInRoot = workDockDropTarget?.bounds,
+                            externalDragCenter = if (personalExternalDrag != null) draggingListCenter else null,
+                            externalDraggedAppId = personalExternalDrag?.id,
+                            onExplodeFolder = onExplodeDockFolder,
+                            onResetRank = onResetRank,
+                            onRenameApp = onRenameApp,
+                            onSetAppIconOverride = onSetAppIconOverride,
+                            onClearAppIconOverride = onClearAppIconOverride,
+                            onSetAppBadge = onSetAppBadge,
+                            onHideApp = onHideApp,
+                            onUninstallApp = onUninstallApp,
+                            onDragStateChanged = onDockDragChanged,
+                            onDragActiveChanged = { active ->
+                                if (active) {
+                                    latestOnHomeDragActiveChanged(true)
+                                    latestKeyboardController?.hide()
+                                } else {
+                                    latestOnHomeDragActiveChanged(false)
+                                }
+                            },
+                            homeReturnEvents = homeReturnEvents,
+                            showAddButtonHint = state.shouldShowDockAddHint && strip != DockStrip.Left,
+                        )
                     }
-                    val workRows = dockRowCount(
-                        workDockOccupantIds,
-                        workDockRenderPositions,
-                        dockColumnCount,
-                    ).coerceAtMost(maxWorkRows)
-                    val workRowHeightDp = dockSlotHeightDp(
-                        dockIconSizeDp,
-                        state.dockLayout,
-                        LocalDensity.current.fontScale,
-                    )
-                    val workMaxHeightDp = workRows * workRowHeightDp +
-                        (workRows - 1) * DOCK_ITEM_SPACING_DP +
-                        SECTION_CARD_PADDING_DP * 2
-                    DockCard(
-                        dockedApps = state.workDockedApps,
-                        dockPositions = workDockRenderPositions,
-                        dockFolders = state.workDockFolders,
-                        dockIconSizeDp = dockIconSizeDp,
-                        dockIconCount = dockColumnCount,
-                        dockLayout = state.dockLayout,
-                        modifier = Modifier.heightIn(max = workMaxHeightDp.dp),
-                        reorderEnabled = !isWiderThanPortrait,
-                        onLaunchApp = onLaunchApp,
-                        onOpenAppInfo = onOpenAppInfo,
-                        onToggleDock = onToggleWorkDock,
-                        onReorderDock = onReorderWorkDock,
-                        onMergeDock = onMergeWorkDock,
-                        onRemoveFromFolder = onRemoveFromWorkDockFolder,
-                        onUndockFromFolder = onUndockFromWorkDockFolder,
-                        onReorderFolderMember = onReorderDockFolderMember,
-                        onMoveFolderMemberToDock = { folderId, appId, row, column ->
-                            val safeCell = landscapeSafeWorkDockCell
-                            if (safeCell != null) {
-                                onMoveDockFolderMemberToDock(folderId, appId, safeCell.row, safeCell.column)
+                    if (showWorkCard) {
+                        val workExternalDrag = draggingListApp?.takeIf {
+                            !isWiderThanPortrait && it.isWorkApp && !it.isInFolder
+                        }
+                        // Match `DockCard`'s own row-count calculation (which
+                        // is `maxOccupiedRow + 1` over the resolved-positions
+                        // map, not just `ceil(size / dockIconCount)`) so a
+                        // sparse persisted layout — e.g. four apps with one
+                        // pinned at row 1 — gets the two-row cap it actually
+                        // needs. Then clamp at `MAX_WORK_DOCK_ROWS`, and at
+                        // 1 on very short viewports where a two-row work
+                        // dock would crowd the personal dock out of the
+                        // slot. Every supported Android phone in normal
+                        // portrait is taller than the threshold; foldable
+                        // narrow modes and old compact phones fall back to
+                        // the previous single-row behaviour.
+                        val maxWorkRows = if (
+                            configuration.screenHeightDp >= SMALL_SCREEN_TWO_ROW_WORK_DOCK_THRESHOLD_DP
+                        ) {
+                            MAX_WORK_DOCK_ROWS
+                        } else {
+                            1
+                        }
+                        val workRows = dockRowCount(
+                            workDockOccupantIds,
+                            workDockRenderPositions,
+                            dockColumnCount,
+                        ).coerceAtMost(maxWorkRows)
+                        val workRowHeightDp = dockSlotHeightDp(
+                            dockIconSizeDp,
+                            state.dockLayout,
+                            LocalDensity.current.fontScale,
+                        )
+                        val workMaxHeightDp = workRows * workRowHeightDp +
+                            (workRows - 1) * DOCK_ITEM_SPACING_DP +
+                            SECTION_CARD_PADDING_DP * 2
+                        DockCard(
+                            dockedApps = if (workWhole) {
+                                state.workDockedApps
                             } else {
-                                onMoveDockFolderMemberToDock(folderId, appId, row, column)
-                            }
-                        },
-                        onMergeFolderMemberInto = onMergeDockFolderMemberInto,
-                        onFolderMemberDragFloat = onFolderMemberDragFloat,
-                        onDockGeometryChanged = { geometry ->
-                            workDockDropTarget = geometry
-                        },
-                        appListBoundsInRoot = appListBoundsInRoot,
-                        onExplodeFolder = onExplodeDockFolder,
-                        onResetRank = onResetRank,
-                        onRenameApp = onRenameApp,
-                        onSetAppIconOverride = onSetAppIconOverride,
-                        onClearAppIconOverride = onClearAppIconOverride,
-                        onSetAppBadge = onSetAppBadge,
-                        onHideApp = onHideApp,
-                        onUninstallApp = onUninstallApp,
-                        onDragStateChanged = onDockDragChanged,
-                        tags = DockTestTags.Work,
-                        homeReturnToken = state.homeReturnToken,
-                        showAddButtonHint = state.shouldShowWorkDockAddHint,
-                    )
+                                state.workDockedApps.filter { app -> app.id in workPositions }
+                            },
+                            dockPositions = workPositions,
+                            dockFolders = if (workWhole) {
+                                state.workDockFolders
+                            } else {
+                                state.workDockFolders.filter { folder -> folder.id in workPositions }
+                            },
+                            dockIconSizeDp = cardIconSizeDp,
+                            dockIconCount = cardColumns,
+                            minHeight = cardMinHeight,
+                            dockLayout = state.dockLayout,
+                            isSortReversed = state.appListSortOrder.isReversed,
+                            // A side column has the window's height to share, so
+                            // the work card splits it with the personal card (each
+                            // scrolls) rather than taking the bottom row cap.
+                            modifier = if (isDockOnSide) {
+                                Modifier.weight(1f, fill = false)
+                            } else {
+                                Modifier.heightIn(max = workMaxHeightDp.dp)
+                            },
+                            reorderEnabled = !isWiderThanPortrait,
+                            companionDropTarget = when (strip) {
+                                DockStrip.Whole, DockStrip.Personal, DockStrip.Work -> null
+                                DockStrip.Left -> workDockDropTarget
+                                DockStrip.Right -> workDockDropTargetLeft
+                            },
+                            onLaunchApp = onLaunchApp,
+                            onOpenAppInfo = onOpenAppInfo,
+                            onToggleDock = onToggleWorkDock,
+                            onReorderDock = onReorderWorkDock,
+                            onMergeDock = onMergeWorkDock,
+                            onRemoveFromFolder = onRemoveFromWorkDockFolder,
+                            onUndockFromFolder = onUndockFromWorkDockFolder,
+                            onReorderFolderMember = onReorderDockFolderMember,
+                            onMoveFolderMemberToDock = { folderId, appId, row, column ->
+                                val safeCell = landscapeSafeWorkDockCell
+                                if (safeCell != null) {
+                                    onMoveDockFolderMemberToDock(folderId, appId, safeCell.row, safeCell.column)
+                                } else {
+                                    onMoveDockFolderMemberToDock(folderId, appId, row, column)
+                                }
+                            },
+                            onMergeFolderMemberInto = onMergeDockFolderMemberInto,
+                            onFolderMemberDragFloat = onFolderMemberDragFloat,
+                            onDockGeometryChanged = { geometry ->
+                                if (strip == DockStrip.Left) {
+                                    workDockDropTargetLeft = geometry
+                                } else {
+                                    workDockDropTarget = geometry
+                                }
+                            },
+                            appListBoundsInRoot = appListBoundsInRoot,
+                            siblingDockBoundsInRoot = personalDockDropTarget?.bounds,
+                            externalDragCenter = if (workExternalDrag != null) draggingListCenter else null,
+                            externalDraggedAppId = workExternalDrag?.id,
+                            onExplodeFolder = onExplodeDockFolder,
+                            onResetRank = onResetRank,
+                            onRenameApp = onRenameApp,
+                            onSetAppIconOverride = onSetAppIconOverride,
+                            onClearAppIconOverride = onClearAppIconOverride,
+                            onSetAppBadge = onSetAppBadge,
+                            onHideApp = onHideApp,
+                            onUninstallApp = onUninstallApp,
+                            onDragStateChanged = onDockDragChanged,
+                            onDragActiveChanged = { active ->
+                                if (active) {
+                                    latestOnHomeDragActiveChanged(true)
+                                    latestKeyboardController?.hide()
+                                } else {
+                                    latestOnHomeDragActiveChanged(false)
+                                }
+                            },
+                            tags = DockTestTags.Work,
+                            homeReturnEvents = homeReturnEvents,
+                            showAddButtonHint = state.shouldShowWorkDockAddHint && strip != DockStrip.Left,
+                        )
+                    }
                 }
             }
+        }
+    }
+    val homeDockCards: @Composable (DockStrip) -> Unit = { strip ->
+        if (isDockOnSide) {
+            // A side column fits the window's height (see `sideDockFit`),
+            // measured with the keyboard down, so raising it to type scrolls
+            // the cards rather than reshuffling them under the finger. Each
+            // strip fits all the side columns, so both draw one size, and
+            // takes its own side's column count.
+            BoxWithConstraints(modifier = Modifier.fillMaxHeight()) {
+                val fontScale = LocalDensity.current.fontScale
+                val fit = sideDockFit(
+                    availableHeightDp = (maxHeight + primaryBottomPadding).value.toInt(),
+                    sides = sideDockCards,
+                    maxIconSizeDp = dockIconSizeDp,
+                    layout = state.dockLayout,
+                    fontScale = fontScale,
+                )
+                LaunchedEffect(fit.iconSizeDp) { sideDockIconSizeDp = fit.iconSizeDp }
+                // Both sides holds one card a side, each the column's full
+                // height with its icons centered, so the two sides line up
+                // with each other and with the search box and app list.
+                // `sideDockCards` lists the left side first under Both sides,
+                // and the one column under Right.
+                val side = if (strip == DockStrip.Right || strip == DockStrip.Work) 1 else 0
+                val columns = fit.columns.getOrElse(side) { 1 }
+                dockCardsColumn(strip, columns, fit.iconSizeDp, if (isDockSplit) maxHeight else null)
+            }
+        } else {
+            dockCardsColumn(strip, dockColumnCount, dockIconSizeDp, null)
         }
     }
     Layout(
@@ -1038,9 +1411,89 @@ internal fun HomeScreen(
             // composition; the holdback is a cold-start optimisation, not
             // a per-mount one. See the comment on `homeBodyReady` in
             // TypeLauncherApp for the why.
+            val renderedSortOrder = effectiveAppListSortOrder(
+                state.appListSortOrder,
+                landscapeTier,
+                state.isLetterStripEnabled,
+            )
+            // Folders group the blank-query browse list only; typed results
+            // stay flat so type-to-launch is unchanged. One pass over the list,
+            // redone only when the list or a filing changes.
+            val showsAppFolders = state.isAppFoldersEnabled && state.query.isBlank()
+            val appListGrouping = remember(
+                state.filteredApps,
+                state.appFolders,
+                state.appFolderAssignments,
+                aiFolders,
+                state.playCategories,
+                showsAppFolders,
+            ) {
+                if (showsAppFolders) {
+                    groupAppList(state.filteredApps, state.appFolders, state.appFolderAssignments, aiFolders, state.playCategories)
+                } else {
+                    null
+                }
+            }
+            val openAppFolder = appListGrouping?.folders?.firstOrNull { folder ->
+                folder.folder.key == openAppFolderKey
+            }
+            // Back closes an open folder, but only once nothing sits over the
+            // list: this handler is composed after TypeLauncherApp's, so it
+            // would otherwise take a Back meant to dismiss recents or Settings.
+            BackHandler(
+                enabled = openAppFolder != null &&
+                    isVisibleHomePage &&
+                    !state.isRecentsOpen &&
+                    !state.isSettingsOpen &&
+                    state.contactActionsMode == null,
+            ) { openAppFolderKey = null }
+            // Review of a Google Play run: the same folders and moves the
+            // app menus use, plus the folder each app's Play category suggests.
+            // Hosted here, not in the note that opens it, so a move that
+            // empties Other (closing it and its note) leaves the review open.
+            var reviewingPlaySort by rememberSaveable { mutableStateOf(false) }
+            val playSortReview = remember(appFolderMenu, state.playCategories) {
+                appFolderMenu?.let { menu ->
+                    PlaySortReview(
+                        folders = menu.folders,
+                        folderOf = menu.folderOf,
+                        playFolderOf = { app ->
+                            app.playCategoryIn(state.playCategories)?.let(::folderForPlayCategory)?.storageKey
+                        },
+                        onMove = menu.onMove,
+                        onCreate = menu.onCreate,
+                    )
+                }
+            }
+            if (reviewingPlaySort && playSortReview != null && state.playSort.reviewed.isNotEmpty()) {
+                PlaySortReviewSheet(
+                    apps = state.playSort.reviewed,
+                    review = playSortReview,
+                    onDismiss = { reviewingPlaySort = false },
+                )
+            }
+            // "Check guessed folders": the same sheet, for the apps placed
+            // only by a guess (maintainer, 2026-11-21).
+            val guessReview = state.guessReviewEitherWay + state.guessReviewByName + state.guessReviewByAi +
+                state.guessReviewByPlay + state.guessReviewUnsorted
+            if (playSortReview != null && guessReview.isNotEmpty()) {
+                PlaySortReviewSheet(
+                    apps = guessReview,
+                    review = playSortReview,
+                    onDismiss = playSortActions.onEndGuessCheck,
+                    title = R.string.guess_check_title,
+                    groups = listOf(
+                        R.string.guess_check_either_way to state.guessReviewEitherWay,
+                        R.string.guess_check_by_name to state.guessReviewByName,
+                        R.string.guess_check_by_ai to state.guessReviewByAi,
+                        R.string.play_sort_review_title to state.guessReviewByPlay,
+                        R.string.play_sort_review_unsorted to state.guessReviewUnsorted,
+                    ),
+                )
+            }
             val appsCard: @Composable () -> Unit = {
                 AppsCard(
-                    apps = state.filteredApps,
+                    apps = openAppFolder?.apps ?: appListGrouping?.looseApps ?: state.filteredApps,
                     isLoading = state.isLoadingApps,
                     overflowChevronsReady = state.isFreshAppLoadComplete,
                     dockLimit = Int.MAX_VALUE,
@@ -1050,7 +1503,8 @@ internal fun HomeScreen(
                     // cramped-landscape Compact tier still sorts by usage with the
                     // most-used app at the visual bottom, overriding the persisted
                     // "Sort apps by" choice — the list is the only launch surface
-                    // there, so it favors thumb-reach. The sort reads the live
+                    // there, so it favors thumb-reach — unless a name sort has the
+                    // letter strip to reach apps by. The sort reads the live
                     // `landscapeTier` param (which can lead the
                     // `state.homeLandscapeTier` snapshot by a frame on rotation).
                     layout = state.appListLayout,
@@ -1066,14 +1520,21 @@ internal fun HomeScreen(
                         !state.isLoadingSearchContent &&
                         !state.queryMatchesInstalledApp,
                     onSearchAppStore = onSearchAppStore,
-                    reverseLayout = effectiveAppListSortOrder(state.appListSortOrder, landscapeTier).isReversed,
+                    reverseLayout = renderedSortOrder.isReversed,
+                    // "Letter strip" shows only while the list sorts by name (a
+                    // jump needs each letter's apps in one run), and only on the
+                    // blank-query browse list, never typed results.
+                    showLetterStrip = state.query.isBlank() &&
+                        showsLetterStrip(state.isLetterStripEnabled, renderedSortOrder),
+                    onLetterStripDragChanged = onDockDragChanged,
                     contactResults = state.contactResults,
                     eventResults = state.eventResults,
                     onOpenContact = onOpenContact,
                     onToggleStarred = onToggleStarred,
                     onContactLongPress = onContactLongPress,
                     onOpenEvent = onOpenEvent,
-                    scrollResetKey = state.query,
+                    // Opening or closing a folder starts its list at the top too.
+                    scrollResetKey = state.query to openAppFolder?.id,
                     onLaunchApp = onLaunchApp,
                     onOpenAppInfo = onOpenAppInfo,
                     onToggleDock = onToggleDock,
@@ -1090,6 +1551,81 @@ internal fun HomeScreen(
                     onCardBoundsChanged = { bounds -> appListBoundsInRoot = bounds },
                     appDrag = appListDragHandlers,
                     draggedAppId = draggingListAppId,
+                    // Typed search shows the folders the query names (see
+                    // `folderSearchFor`); opening one clears the query and
+                    // opens it in the browse list.
+                    folders = when {
+                        openAppFolder != null -> emptyList()
+                        state.query.isNotBlank() -> if (state.isAppFoldersEnabled) state.searchFolders else emptyList()
+                        else -> appListGrouping?.folders.orEmpty()
+                    },
+                    openFolder = openAppFolder,
+                    onOpenFolder = { folder ->
+                        if (state.query.isNotBlank()) onClearQuery()
+                        openAppFolderKey = folder.folder.key
+                    },
+                    onCloseFolder = { openAppFolderKey = null },
+                    folderMenu = appFolderMenu,
+                    showFoldersOffer = state.isAppFoldersOfferPending && state.query.isBlank(),
+                    showGridOffer = state.isGridOfferPending &&
+                        state.appListLayout == AppListLayout.NameBeside &&
+                        state.query.isBlank(),
+                    onAcceptGridOffer = onAcceptGridOffer,
+                    onDismissGridOffer = onDismissGridOffer,
+                    onAcceptFoldersOffer = { onAppFoldersEnabledChanged(true) },
+                    onDismissFoldersOffer = onDismissAppFoldersOffer,
+                    // AI sorting offers itself at the top of every open folder
+                    // until answered (maintainer, 2026-11-19), and shows its
+                    // progress there while it sorts.
+                    // Google Play sorting's progress and result stay in view with
+                    // no folder open: sorting can empty Other, which then closes.
+                    // Google Play sorting offers itself atop the list, and its
+                    // progress and result stay there: sorting can empty Other,
+                    // which then closes (maintainer, 2026-11-21: ask proactively).
+                    topNote = if (
+                        openAppFolder == null &&
+                        state.query.isBlank() &&
+                        state.isAppFoldersEnabled &&
+                        (state.playSort.showOffer || state.playSort.phase != PlaySortPhase.Idle)
+                    ) {
+                        { PlaySortNote(state.playSort, playSortActions, onReview = { reviewingPlaySort = true }) }
+                    } else if (
+                        openAppFolder == null &&
+                        state.query.isBlank() &&
+                        state.isAppFoldersEnabled &&
+                        state.guessCheck.isNotEmpty()
+                    ) {
+                        {
+                            GuessCheckNote(
+                                count = state.guessCheck.size,
+                                onCheck = playSortActions.onStartGuessCheck,
+                                onDismiss = playSortActions.onDismissGuessCheck,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    // "Sort using Google Play" offers itself in Other, where the
+                    // apps it would sort are (maintainer, 2026-11-21).
+                    openFolderNote = if (openAppFolder != null) {
+                        {
+                            Column {
+                                if (openAppFolder.folder.isOther) {
+                                    PlaySortNote(state.playSort, playSortActions, onReview = { reviewingPlaySort = true })
+                                }
+                                if (state.isAiSortSupported) {
+                                    OtherFolderAiNote(
+                                        progress = if (state.isAiSortEnabled) state.aiSort else AiSortProgress(),
+                                        showOffer = state.isAiSortOfferPending,
+                                        onAccept = { onAiSortEnabledChanged(true) },
+                                        onDismiss = onDismissAiSortOffer,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
                 )
             }
             val contactActionsMode = state.contactActionsMode
@@ -1226,7 +1762,13 @@ internal fun HomeScreen(
             // the rare case where its natural content exceeds the remaining
             // budget.
             if (isDockSlotPresent) {
-                homeDockCards()
+                homeDockCards(
+                    when {
+                        isDockSplitByProfile -> DockStrip.Work
+                        isDockHalved -> DockStrip.Right
+                        else -> DockStrip.Whole
+                    },
+                )
             } else {
                 Spacer(modifier = Modifier.size(0.dp))
             }
@@ -1260,8 +1802,16 @@ internal fun HomeScreen(
                         .fillMaxWidth()
                         .testTag(SEARCH_DOCK_REVEAL_TAG),
                 ) {
-                    homeDockCards()
+                    homeDockCards(DockStrip.Whole)
                 }
+            } else {
+                Spacer(modifier = Modifier.size(0.dp))
+            }
+            // Index 5: the left side of a Both sides dock — the personal dock
+            // when the work dock takes the right side (index 2), else the left
+            // half of a lone dock — or a zero-size spacer.
+            if (isDockSlotPresent && isDockSplit) {
+                homeDockCards(if (isDockSplitByProfile) DockStrip.Personal else DockStrip.Left)
             } else {
                 Spacer(modifier = Modifier.size(0.dp))
             }
@@ -1276,8 +1826,19 @@ internal fun HomeScreen(
             fontScale,
         ).dp.roundToPx()
 
+        // A side-column dock (Right / Both sides) is measured first, at the full
+        // height, and everything else lays out in the width between the
+        // strips. Zero-size spacers stand in for absent strips.
+        val sideDockConstraints = Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight)
+        val rightDock = if (isDockOnSide) measurables[2].measure(sideDockConstraints) else null
+        val leftDock = measurables[5].measure(sideDockConstraints)
+        val rightInsetPx = rightDock?.width?.takeIf { it > 0 }?.let { it + spacingPx } ?: 0
+        val leftInsetPx = if (leftDock.width > 0) leftDock.width + spacingPx else 0
+        val contentWidthPx = (constraints.maxWidth - leftInsetPx - rightInsetPx).coerceAtLeast(0)
+        val contentConstraints = constraints.copy(minWidth = contentWidthPx, maxWidth = contentWidthPx)
+
         val search = measurables[0].measure(
-            constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight),
+            contentConstraints.copy(minHeight = 0, maxHeight = constraints.maxHeight),
         )
         // No card-gap below a hidden (zero-height) search box, so the app grid
         // sits flush at the top in the cramped-landscape Compact state.
@@ -1290,23 +1851,28 @@ internal fun HomeScreen(
         // Closed bars measure to zero, collapsing this back to the no-bar layout.
         val barMaxPx = (belowSearch - appListMinPx - spacingPx).coerceAtLeast(0)
         val bar = measurables[3].measure(
-            constraints.copy(minHeight = 0, maxHeight = barMaxPx),
+            contentConstraints.copy(minHeight = 0, maxHeight = barMaxPx),
         )
         val barSpacingPx = if (bar.height > 0) spacingPx else 0
         val belowBar = (belowSearch - bar.height - barSpacingPx).coerceAtLeast(0)
 
-        val dockMaxPx = if (isDockSlotPresent) {
+        val dockMaxPx = if (isDockSlotPresent && !isDockOnSide) {
             (belowBar - appListMinPx - spacingPx).coerceAtLeast(0)
         } else {
             0
         }
-        val dock = measurables[2].measure(
-            constraints.copy(minHeight = 0, maxHeight = dockMaxPx),
-        )
-        val dockSpacingPx = if (dock.height > 0) spacingPx else 0
-        val appHeight = (belowBar - dock.height - dockSpacingPx).coerceAtLeast(0)
+        // Index 2 was already measured as the right strip when the dock is on
+        // the side; otherwise it is the bottom dock, capped above the app list.
+        val dock = if (isDockOnSide) {
+            null
+        } else {
+            measurables[2].measure(constraints.copy(minHeight = 0, maxHeight = dockMaxPx))
+        }
+        val dockHeightPx = dock?.height ?: 0
+        val dockSpacingPx = if (dockHeightPx > 0) spacingPx else 0
+        val appHeight = (belowBar - dockHeightPx - dockSpacingPx).coerceAtLeast(0)
         val apps = measurables[1].measure(
-            constraints.copy(minHeight = appHeight, maxHeight = appHeight),
+            contentConstraints.copy(minHeight = appHeight, maxHeight = appHeight),
         )
         // The search-time dock reveal measures loose (natural height): it is
         // placed *outside* this layout's bounds, in the band the hidden
@@ -1318,15 +1884,41 @@ internal fun HomeScreen(
         )
 
         layout(constraints.maxWidth, constraints.maxHeight) {
-            search.place(0, 0)
-            apps.place(0, search.height + searchSpacingPx)
-            var y = search.height + searchSpacingPx + apps.height
-            if (dock.height > 0) {
+            leftDock.place(0, 0)
+            rightDock?.place(constraints.maxWidth - rightDock.width, 0)
+            val x = leftInsetPx
+            // Search bar at the bottom: the same cards in reverse vertical order
+            // for the search box only — apps, dock, recents bar, then search —
+            // so the box rests on this layout's bottom edge, which is the top
+            // of the keyboard reservation while the keyboard is up and the nav
+            // inset once it's dismissed. Dock at the top (portrait only;
+            // landscape follows LandscapeDockPosition) places the dock card(s)
+            // (personal above work) right after the top search bar (or at y = 0
+            // when the search bar is at the bottom) and above the app list.
+            // Heights are unchanged, so flipping either setting never resizes
+            // the app list.
+            val isDockAtTop = !isWiderThanPortrait && state.dockPlacement == DockPlacement.Top
+            var y = 0
+            if (state.searchBarPosition == SearchBarPosition.Top) {
+                search.place(x, 0)
+                y = search.height + searchSpacingPx
+            }
+            if (isDockAtTop && dock != null && dock.height > 0) {
+                dock.place(0, y)
+                y += dock.height + spacingPx
+            }
+            apps.place(x, y)
+            y += apps.height
+            if (!isDockAtTop && dock != null && dock.height > 0) {
                 dock.place(0, y + spacingPx)
                 y += spacingPx + dock.height
             }
             if (bar.height > 0) {
-                bar.place(0, y + spacingPx)
+                bar.place(x, y + spacingPx)
+                y += spacingPx + bar.height
+            }
+            if (state.searchBarPosition == SearchBarPosition.Bottom) {
+                search.place(x, y + searchSpacingPx)
             }
             if (reveal.height > 0) {
                 // Below the layout's bottom edge the padding chain is: one
@@ -1697,6 +2289,8 @@ internal data class DockTestTags(
     val appIconTag: String,
     val addButtonTag: String,
     val folderTag: String,
+    val newRowTopBarTag: String,
+    val newRowBottomBarTag: String,
 ) {
     companion object {
         val Personal = DockTestTags(
@@ -1706,6 +2300,8 @@ internal data class DockTestTags(
             appIconTag = DOCK_APP_ICON_TAG,
             addButtonTag = DOCK_ADD_BUTTON_TAG,
             folderTag = DOCK_FOLDER_TAG,
+            newRowTopBarTag = DOCK_NEW_ROW_TOP_BAR_TAG,
+            newRowBottomBarTag = DOCK_NEW_ROW_BOTTOM_BAR_TAG,
         )
         val Work = DockTestTags(
             cardTag = WORK_DOCK_CARD_TAG,
@@ -1714,6 +2310,8 @@ internal data class DockTestTags(
             appIconTag = WORK_DOCK_APP_ICON_TAG,
             addButtonTag = WORK_DOCK_ADD_BUTTON_TAG,
             folderTag = WORK_DOCK_FOLDER_TAG,
+            newRowTopBarTag = WORK_DOCK_NEW_ROW_TOP_BAR_TAG,
+            newRowBottomBarTag = WORK_DOCK_NEW_ROW_BOTTOM_BAR_TAG,
         )
     }
 }
@@ -1727,7 +2325,12 @@ private fun DockCard(
     dockIconCount: Int,
     dockLayout: DockLayout,
     modifier: Modifier = Modifier,
+    // The Settings preview draws the dock without the card's inset, at full size.
+    contentPadding: PaddingValues = PaddingValues(SECTION_CARD_PADDING_DP.dp),
     dockFolders: List<ResolvedDockFolder> = emptyList(),
+    // A reversed sort puts rank 1 nearest the keyboard, so open folders fill
+    // from the bottom (see [dockFolderSlots]).
+    isSortReversed: Boolean = false,
     onLaunchApp: (InstalledApp) -> Unit,
     onOpenAppInfo: (InstalledApp) -> Unit,
     onToggleDock: (InstalledApp, Int) -> Unit,
@@ -1752,6 +2355,15 @@ private fun DockCard(
     // search field, the margins, or the other dock (the deferred cross-dock move)
     // is ignored so the pinned icon isn't lost.
     appListBoundsInRoot: Rect? = null,
+    // The sibling dock card's bounds (work dock for personal, personal for work)
+    // so the outer overshoot slop of an edge drop bar never steals drops over the
+    // adjacent dock card.
+    siblingDockBoundsInRoot: Rect? = null,
+    // Live floating center (in root coordinates) and app id of an eligible app
+    // dragged out of the app list, so this dock can show and highlight its
+    // top/bottom new-row edge drop bars during the drag.
+    externalDragCenter: Offset? = null,
+    externalDraggedAppId: String? = null,
     onExplodeFolder: (String) -> Unit = {},
     onResetRank: (InstalledApp) -> Unit,
     onRenameApp: (InstalledApp, String) -> Unit,
@@ -1761,13 +2373,20 @@ private fun DockCard(
     onHideApp: (InstalledApp) -> Unit,
     onUninstallApp: (InstalledApp) -> Unit,
     onDragStateChanged: (Boolean) -> Unit = {},
+    // True only while an actual drag past touch slop (dock occupant or open
+    // folder member) is in flight, false when it ends. Unlike
+    // `onDragStateChanged` (which fires at long-press arm to suppress carousel
+    // swipes), bare long-press menus leave this untouched so they preserve the
+    // keyboard.
+    onDragActiveChanged: (Boolean) -> Unit = {},
     tags: DockTestTags = DockTestTags.Personal,
-    // Changes whenever the launcher returns to a fresh Home (see
-    // `LauncherUiState.homeReturnToken`); an open folder closes when it does, so
-    // launching an app and pressing Home — or any other return to Home — never
-    // carries a stale open folder back. Defaults to a constant for inert callsites
-    // (Settings preview, screenshot-only renders) that never return to Home.
-    homeReturnToken: Int = 0,
+    // Emits whenever the launcher returns to a fresh Home (see
+    // `LauncherViewModel.homeReturnEvents`); an open folder closes when it
+    // does, so launching an app and pressing Home — or any other return to
+    // Home — never carries a stale open folder back. Defaults to an inert flow
+    // for callsites (Settings preview, screenshot-only renders) that never
+    // return to Home.
+    homeReturnEvents: SharedFlow<Unit> = MutableSharedFlow(),
     // Defaults to false so inert callsites (Settings preview, future
     // screenshot-only renders) never advertise the onboarding affordance.
     // The Home callsites pass `state.shouldShowDockAddHint` /
@@ -1777,6 +2396,15 @@ private fun DockCard(
     // positions are a flattened single-row view of the portrait grid, not the
     // persisted grid (see `DockedAppButton.reorderEnabled`). Portrait keeps it.
     reorderEnabled: Boolean = true,
+    // Under "Both sides" each half of a dock is its own card; this is the
+    // other half's drop geometry, so a drag released over it still lands in
+    // the same dock (a merge, or back in place) instead of counting as off the
+    // dock. Null in every other layout.
+    companionDropTarget: DockDropTarget? = null,
+    // Stretches the card to at least this height, icons centered, so the two
+    // sides of a Both sides dock share their top and bottom edges. Null: the
+    // card is as tall as its icons.
+    minHeight: Dp? = null,
 ) {
     // Drag-to-reorder state is hoisted here so the pointer loop can compare
     // the dragged icon's center against every rendered slot, including empty
@@ -1790,22 +2418,31 @@ private fun DockCard(
     // joins this target's folder). Always null when folders are disabled, so
     // the dock keeps its pre-folders reorder/swap physics.
     var hoveredMergeTargetId by remember { mutableStateOf<String?>(null) }
+    // Pending new-row edge drop armed while dragging an occupant onto the top
+    // or bottom edge drop bar (committed on clean release only, matching merges).
+    var hoveredNewRow by remember { mutableStateOf<DockNewRowTarget?>(null) }
     // The dock card's bounds in root coordinates and whether a member dragged out
     // of the open folder has left them. Together they drive the collapse-on-exit:
     // the hidden dock grid is revealed and the folder overlay hidden so the dock
     // shows through while the dragged icon floats above (see the open-folder block).
     var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var memberDragExited by remember { mutableStateOf(false) }
-    // Latched once a *loose dock app* is dragged off the dock card (up into the
-    // app list): the reorder/merge stops and a release outside the card undocks
-    // it. Folders never set this — dragging a folder out is not an undock.
+    var memberDragCenter by remember { mutableStateOf<Offset?>(null) }
+    // True while the dragged occupant is currently outside the dock card (and
+    // outside its top/bottom edge drop bars). Clears automatically if the
+    // finger returns to an edge bar or back onto the dock card, so overshooting
+    // past an edge bar or changing your mind after dragging into the app list
+    // never locks out the rest of the drag. Only loose dock apps undock on
+    // release over the app list (folders never undock).
     var occupantDragExited by remember { mutableStateOf(false) }
     // The folder whose grid is open, or null. Cleared on rotation / recomposition
     // reset like the actions menu, and whenever the launcher returns to a fresh
-    // Home (see `homeReturnToken`) so leaving and re-entering Home never carries a
-    // stale open folder back.
+    // Home (see `homeReturnEvents`) so leaving and re-entering Home never
+    // carries a stale open folder back.
     var openFolderId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(homeReturnToken) { openFolderId = null }
+    LaunchedEffect(homeReturnEvents) {
+        homeReturnEvents.collect { openFolderId = null }
+    }
     val slotCenters = remember { mutableStateMapOf<DockPosition, Offset>() }
     // Occupant id list = loose docked apps + folders. Both flow through the
     // same grid machinery; `resolvedDockPositions` keys by id regardless.
@@ -1816,11 +2453,19 @@ private fun DockCard(
     val latestOnReorderDock by rememberUpdatedState(onReorderDock)
     val latestOnMergeDock by rememberUpdatedState(onMergeDock)
     val latestOnDragStateChanged by rememberUpdatedState(onDragStateChanged)
+    val latestOnDragActiveChanged by rememberUpdatedState(onDragActiveChanged)
+    val latestCompanionDropTarget by rememberUpdatedState(companionDropTarget)
     val scrollState = rememberScrollState()
     val columns = dockIconCount.coerceAtLeast(1)
     val occupiedPositions = resolvedPositions.values.toSet()
     val maxOccupiedRow = occupiedPositions.maxOfOrNull { position -> position.row } ?: 0
     val rowCount = (maxOccupiedRow + 1).coerceAtLeast(1)
+    val visibleSlotCenters = slotCenters.filterKeys { slot ->
+        slot.row in 0 until rowCount && slot.column in 0 until columns
+    }
+    val density = LocalDensity.current
+    val newRowEdgeInsetPx = with(density) { DOCK_NEW_ROW_EDGE_INSET_DP.dp.toPx() }
+    val newRowOuterSlopPx = with(density) { DOCK_NEW_ROW_EDGE_OUTER_SLOP_DP.dp.toPx() }
     val appByPosition = dockedApps.mapNotNull { app ->
         resolvedPositions[app.id]?.let { position -> position to app }
     }.toMap()
@@ -1841,63 +2486,115 @@ private fun DockCard(
         draggedAppId = occupantId
         dragOffset = Offset.Zero
         hoveredMergeTargetId = null
+        hoveredNewRow = null
         occupantDragExited = false
+        latestOnDragActiveChanged(true)
     }
     val onOccupantDrag: (String, Offset) -> Unit = { occupantId, delta ->
-        if (occupantDragExited) {
-            // Off the dock: track the finger raw and float the icon — no reorder.
-            dragOffset += delta
-        } else {
-            val visibleCenters = slotCenters.filterKeys { slot ->
-                slot.row in 0 until rowCount && slot.column in 0 until columns
-            }
-            // The slot pitch drives the folder merge/swap thresholds.
-            val pitch = dockSlotPitch(visibleCenters)
-            val mergeRadiusPx =
-                if (pitch.isFinite()) pitch * DOCK_MERGE_CENTER_RADIUS_FRACTION else Float.POSITIVE_INFINITY
-            val swapBufferPx = if (pitch.isFinite()) pitch * DOCK_SWAP_BUFFER_FRACTION else 0f
-            handleDockDrag(
-                delta = delta,
-                draggedAppId = occupantId,
-                currentOccupantIds = latestOccupantIds,
-                currentDockPositions = resolvedPositions,
-                slotCenters = visibleCenters,
-                onReorder = latestOnReorderDock,
-                currentOffset = dragOffset,
-                setOffset = { dragOffset = it },
-                mergeEnabled = true,
-                occupantByPosition = occupantByPosition,
-                mergeRadiusPx = mergeRadiusPx,
-                swapBufferPx = swapBufferPx,
-                onMergeTarget = { hoveredMergeTargetId = it },
-            )
+        val visibleCenters = slotCenters.filterKeys { slot ->
+            slot.row in 0 until rowCount && slot.column in 0 until columns
         }
-        // A loose dock app dragged off the card lifts into the floating overlay so
-        // it can be released over the app list to undock. Folders are exempt.
+        val currentOrigin = resolvedPositions[occupantId]?.let { position -> slotCenters[position] }
+        val candidateCenter = currentOrigin?.let { it + dragOffset + delta }
+        val edgeTarget = if (reorderEnabled && occupantIds.size >= 2 && candidateCenter != null) {
+            resolveDockNewRowEdge(
+                point = candidateCenter,
+                dockBounds = dockBoundsInRoot,
+                slotCenters = visibleCenters,
+                columns = columns,
+                edgeInsetPx = newRowEdgeInsetPx,
+                outerSlopPx = newRowOuterSlopPx,
+                appListBounds = appListBoundsInRoot,
+                siblingDockBounds = siblingDockBoundsInRoot,
+            )
+        } else {
+            null
+        }
+        val insideDock = candidateCenter != null && dockBoundsInRoot?.contains(candidateCenter) == true
+        if (edgeTarget != null) {
+            // Hovering the top/bottom edge drop bar (including re-entering after
+            // overshooting past the bar or coming back from outside the card):
+            // track the finger cleanly without swapping or arming a folder merge,
+            // and commit the new row on release.
+            occupantDragExited = false
+            dragOffset += delta
+            hoveredNewRow = edgeTarget
+            hoveredMergeTargetId = null
+        } else if (occupantDragExited && !insideDock) {
+            // Still off the dock card and outside both edge bars: track the
+            // finger raw and float the icon — no reorder or merge.
+            dragOffset += delta
+            hoveredNewRow = null
+            hoveredMergeTargetId = null
+        } else {
+            val wasHoveringEdge = hoveredNewRow != null
+            occupantDragExited = false
+            hoveredNewRow = null
+            val draggedApp = dockedApps.firstOrNull { app -> app.id == occupantId }
+            val exitingIntoAppList = draggedApp != null &&
+                candidateCenter != null &&
+                appListBoundsInRoot?.contains(candidateCenter) == true
+            val leavingEdgeOutward = wasHoveringEdge && !insideDock
+            if (exitingIntoAppList || leavingEdgeOutward) {
+                // Crossing out of the dock card (into the app list to undock, or
+                // overshooting past an edge drop bar outward): let the off-card
+                // state latch below without firing a spurious boundary-frame swap.
+                dragOffset += delta
+                hoveredMergeTargetId = null
+            } else {
+                // The slot pitch drives the folder merge/swap thresholds.
+                val pitch = dockSlotPitch(visibleCenters)
+                val mergeRadiusPx =
+                    if (pitch.isFinite()) pitch * DOCK_MERGE_CENTER_RADIUS_FRACTION else Float.POSITIVE_INFINITY
+                val swapBufferPx = if (pitch.isFinite()) pitch * DOCK_SWAP_BUFFER_FRACTION else 0f
+                handleDockDrag(
+                    delta = delta,
+                    draggedAppId = occupantId,
+                    currentOccupantIds = latestOccupantIds,
+                    currentDockPositions = resolvedPositions,
+                    slotCenters = visibleCenters,
+                    onReorder = latestOnReorderDock,
+                    currentOffset = dragOffset,
+                    setOffset = { dragOffset = it },
+                    mergeEnabled = true,
+                    occupantByPosition = occupantByPosition,
+                    mergeRadiusPx = mergeRadiusPx,
+                    swapBufferPx = swapBufferPx,
+                    onMergeTarget = { hoveredMergeTargetId = it },
+                )
+            }
+        }
+        // A loose dock app dragged off the card (to undock) or onto a top/bottom
+        // new-row edge bar lifts into the top-level floating overlay so neither
+        // the dock's scroll container nor the card's rounded border clips it.
+        // Folders stay in-grid (and never undock), though both track off-card
+        // state so overshooting an edge bar never fires a spurious swap.
         val origin = resolvedPositions[occupantId]?.let { position -> slotCenters[position] }
         if (origin != null) {
             val center = origin + dragOffset
             val draggedApp = dockedApps.firstOrNull { app -> app.id == occupantId }
-            if (!occupantDragExited && draggedApp != null &&
+            if (!occupantDragExited && hoveredNewRow == null &&
                 dockBoundsInRoot?.contains(center) == false
             ) {
                 occupantDragExited = true
                 hoveredMergeTargetId = null
+                hoveredNewRow = null
             }
-            if (occupantDragExited) {
+            if (draggedApp != null && (occupantDragExited || hoveredNewRow != null)) {
                 onFolderMemberDragFloat(draggedApp, center)
+            } else if (draggedApp != null) {
+                onFolderMemberDragFloat(null, Offset.Zero)
             }
         }
     }
     // [canceled] is true when the gesture ended abnormally (the system stole the
     // pointer stream, the tracked pointer vanished, or the gesture coroutine was
     // canceled). Swaps are already persisted live, so a cancel just drops the
-    // icon; but a pending *merge* must NOT commit on an abnormal end — that would
-    // create a folder the user never released onto. So merge commits on a clean
-    // release only.
+    // icon; but a pending *merge* or *new-row edge drop* must NOT commit on an
+    // abnormal end — both commit on a clean release only.
     val onOccupantDragEnd: (String, Boolean) -> Unit = { occupantId, canceled ->
+        onFolderMemberDragFloat(null, Offset.Zero)
         if (occupantDragExited) {
-            onFolderMemberDragFloat(null, Offset.Zero)
             val draggedApp = dockedApps.firstOrNull { app -> app.id == occupantId }
             val origin = resolvedPositions[occupantId]?.let { position -> slotCenters[position] }
             val center = origin?.let { it + dragOffset }
@@ -1905,21 +2602,49 @@ private fun DockCard(
             // docked app). Released over the dock, the search field, the margins,
             // or the other dock (the deferred cross-dock move) is ignored — the
             // lifted icon just drops home, so a pinned icon is never lost.
+            val companion = latestCompanionDropTarget
             if (!canceled && draggedApp != null && center != null &&
                 appListBoundsInRoot?.contains(center) == true
             ) {
                 onToggleDock(draggedApp, Int.MAX_VALUE)
+            } else if (!canceled && center != null && companion?.bounds?.contains(center) == true) {
+                // Released over the other half of a "Both sides" dock: merge
+                // onto the occupant it lands on, else it just drops home.
+                val pitch = dockSlotPitch(companion.slotCenters)
+                val drop = resolveDockDropWithCompanion(
+                    dropCenter = center,
+                    sourceFolderId = "",
+                    own = DockDropTarget(null, emptyMap(), emptyMap()),
+                    companion = companion,
+                    mergeRadiusPx = if (pitch.isFinite()) {
+                        pitch * DOCK_MERGE_CENTER_RADIUS_FRACTION
+                    } else {
+                        Float.POSITIVE_INFINITY
+                    },
+                )
+                if (drop is FolderMemberDropTarget.MergeWith && drop.occupantId != occupantId) {
+                    latestOnMergeDock(occupantId, drop.occupantId)
+                }
             }
         } else {
+            val newRowTarget = hoveredNewRow
             val mergeTarget = hoveredMergeTargetId
-            if (!canceled && mergeTarget != null && mergeTarget != occupantId) {
+            if (!canceled && newRowTarget != null) {
+                val targetRow = when (newRowTarget.edge) {
+                    DockNewRowEdge.Top -> DOCK_NEW_TOP_ROW
+                    DockNewRowEdge.Bottom -> rowCount
+                }
+                latestOnReorderDock(occupantId, targetRow, newRowTarget.column)
+            } else if (!canceled && mergeTarget != null && mergeTarget != occupantId) {
                 latestOnMergeDock(occupantId, mergeTarget)
             }
         }
         draggedAppId = null
         dragOffset = Offset.Zero
         hoveredMergeTargetId = null
+        hoveredNewRow = null
         occupantDragExited = false
+        latestOnDragActiveChanged(false)
     }
 
     // The folder whose grid is open in place of the dock, or null. Opening swaps
@@ -1946,28 +2671,99 @@ private fun DockCard(
                 val visibleCenters = slotCenters.filterKeys { slot ->
                     slot.row in 0 until rowCount && slot.column in 0 until columns
                 }
-                DockDropTarget(dockBoundsInRoot, visibleCenters, occupantByPosition)
+                DockDropTarget(
+                    bounds = dockBoundsInRoot,
+                    slotCenters = visibleCenters,
+                    occupants = occupantByPosition,
+                    rowCount = rowCount,
+                    columnCount = columns,
+                )
             },
         )
     }
-    // Republish when a folder opens or closes (no layout event fires on its own),
-    // so the suppressed/restored target lands in the host immediately.
-    LaunchedEffect(inPlaceFolder != null) { reportDockGeometry() }
+    // Republish when a folder opens or closes or the dock's grid/occupancy
+    // changes without moving slot bounds, so the host's drop target stays fresh.
+    LaunchedEffect(inPlaceFolder != null, rowCount, columns, occupantByPosition) { reportDockGeometry() }
+    val showNewRowEdgeBars = reorderEnabled &&
+        (inPlaceFolder == null || memberDragExited) &&
+        (
+            (draggedAppId != null && occupantIds.size >= 2) ||
+                (memberDragExited && occupantIds.isNotEmpty()) ||
+                (externalDragCenter != null && occupantIds.any { id -> id != externalDraggedAppId })
+            )
+    val currentMemberCenter = memberDragCenter
+    val activeHoveredNewRow: DockNewRowTarget? = when {
+        !showNewRowEdgeBars -> null
+        draggedAppId != null -> hoveredNewRow
+        memberDragExited && currentMemberCenter != null -> resolveDockNewRowEdge(
+            point = currentMemberCenter,
+            dockBounds = dockBoundsInRoot,
+            slotCenters = visibleSlotCenters,
+            columns = columns,
+            edgeInsetPx = newRowEdgeInsetPx,
+            outerSlopPx = newRowOuterSlopPx,
+            appListBounds = appListBoundsInRoot,
+            siblingDockBounds = siblingDockBoundsInRoot,
+        )
+        externalDragCenter != null -> resolveDockNewRowEdge(
+            point = externalDragCenter,
+            dockBounds = dockBoundsInRoot,
+            slotCenters = visibleSlotCenters,
+            columns = columns,
+            edgeInsetPx = newRowEdgeInsetPx,
+            outerSlopPx = newRowOuterSlopPx,
+            appListBounds = appListBoundsInRoot,
+            siblingDockBounds = siblingDockBoundsInRoot,
+        )
+        else -> null
+    }
     SectionCard(
-        modifier
+        contentPadding = PaddingValues(0.dp),
+        modifier = modifier
             .testTag(tags.cardTag)
             .onGloballyPositioned { coords ->
                 dockBoundsInRoot = coords.boundsInRoot()
                 reportDockGeometry()
             },
     ) {
+        // Outer Box keeps the top and bottom edge drop bars strictly inside the
+        // card's existing 16 dp vertical padding, so showing them during a drag
+        // never changes the card's height or shifts the app list. Drawn before
+        // the dock grid so the lifted icon floats cleanly over the edge bars.
+        Box(modifier = Modifier.fillMaxWidth()) {
+            if (showNewRowEdgeBars) {
+                DockNewRowEdgeBar(
+                    columns = columns,
+                    hoveredColumn = activeHoveredNewRow?.takeIf { it.edge == DockNewRowEdge.Top }?.column,
+                    barTag = tags.newRowTopBarTag,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+                DockNewRowEdgeBar(
+                    columns = columns,
+                    hoveredColumn = activeHoveredNewRow?.takeIf { it.edge == DockNewRowEdge.Bottom }?.column,
+                    barTag = tags.newRowBottomBarTag,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
         // The dock grid and the open-folder grid share one Box so the card keeps
         // the dock's exact footprint when a folder opens — the folder takes the
         // dock's place with no reflow of anything else on screen. The dock grid
         // stays composed (just hidden + non-interactive via the opaque overlay)
         // so it still defines the card's size; the folder overlay matches that
         // size and scrolls internally when the folder has more apps than fit.
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding)
+                .then(
+                    if (minHeight != null) {
+                        Modifier.heightIn(min = (minHeight - (SECTION_CARD_PADDING_DP * 2).dp).coerceAtLeast(0.dp))
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
         // Every dock slot is a direct sibling under one parent so each
         // `key(slotKey)` movable group lives in the same Compose
         // slot-table parent. That preserves per-icon `pointerInput`
@@ -2043,6 +2839,7 @@ private fun DockCard(
                             dockIconSizeDp = dockIconSizeDp,
                             dockLayout = dockLayout,
                             isDragged = draggedAppId == app.id,
+                            isFloating = draggedAppId == app.id && (occupantDragExited || hoveredNewRow != null),
                             isMergeTarget = hoveredMergeTargetId == app.id,
                             dragOffset = if (draggedAppId == app.id) dragOffset else Offset.Zero,
                             modifier = Modifier.weight(1f),
@@ -2118,11 +2915,18 @@ private fun DockCard(
             // when a folder opens; the folder scrolls internally if it has more
             // apps than the dock had slots.
             if (inPlaceFolder != null) {
+                // The rows on screen: a height-capped dock may scroll past some.
+                val pitchPx = with(LocalDensity.current) {
+                    (dockSlotHeightDp(dockIconSizeDp, dockLayout, fontScale) + DOCK_ITEM_SPACING_DP).dp.toPx()
+                }
+                val visibleRows = dockVisibleRowCount(rowCount, scrollState.maxValue, scrollState.viewportSize, pitchPx)
                 DockFolderInPlace(
                     folder = inPlaceFolder,
                     dockIconSizeDp = dockIconSizeDp,
                     dockIconCount = dockIconCount,
                     dockLayout = dockLayout,
+                    visibleRows = visibleRows,
+                    isSortReversed = isSortReversed,
                     appIconTag = tags.appIconTag,
                     // Hidden (but kept composed, so the dragged tile's gesture
                     // survives) once a member is dragged out: the dock shows
@@ -2133,6 +2937,7 @@ private fun DockCard(
                     onClose = {
                         openFolderId = null
                         memberDragExited = false
+                        memberDragCenter = null
                     },
                     onLaunchApp = { app ->
                         openFolderId = null
@@ -2152,13 +2957,20 @@ private fun DockCard(
                         onReorderFolderMember(inPlaceFolder.id, appId, targetMemberId)
                     },
                     onMemberDragStateChanged = { armed -> latestOnDragStateChanged(armed) },
+                    onMemberDragActiveChanged = { active -> latestOnDragActiveChanged(active) },
                     dockBoundsInRoot = dockBoundsInRoot,
                     dockSlotCenters = slotCenters,
                     dockRowCount = rowCount,
                     dockColumnCount = columns,
                     occupantByPosition = occupantByPosition,
-                    onMemberDragExitedChanged = { exited -> memberDragExited = exited },
-                    onMemberDragFloat = onFolderMemberDragFloat,
+                    onMemberDragExitedChanged = { exited ->
+                        memberDragExited = exited
+                        if (!exited) memberDragCenter = null
+                    },
+                    onMemberDragFloat = { app, center ->
+                        memberDragCenter = if (app != null) center else null
+                        onFolderMemberDragFloat(app, center)
+                    },
                     onMoveMemberToDock = { appId, row, column ->
                         onMoveFolderMemberToDock(inPlaceFolder.id, appId, row, column)
                     },
@@ -2166,8 +2978,14 @@ private fun DockCard(
                         onMergeFolderMemberInto(inPlaceFolder.id, appId, targetId)
                     },
                     onUndockMember = { appId -> onUndockFromFolder(inPlaceFolder.id, appId) },
+                    companionDropTarget = companionDropTarget,
+                    newRowEdgeInsetPx = if (reorderEnabled) newRowEdgeInsetPx else 0f,
+                    newRowOuterSlopPx = if (reorderEnabled) newRowOuterSlopPx else 0f,
+                    appListBoundsInRoot = appListBoundsInRoot,
+                    siblingDockBoundsInRoot = siblingDockBoundsInRoot,
                 )
             }
+        }
         }
     }
 }
@@ -2195,6 +3013,10 @@ private const val DOCK_FOLDER_MINI_GAP_DP = 2
 // The app list's row-layout icon size. Hoisted so the warm-up's reported size and
 // the rendered one cannot drift apart.
 private const val APP_ROW_ICON_SIZE_DP = 40
+private const val APP_ROW_VERTICAL_PADDING_DP = 8
+
+/** A list row's height: its icon and the padding above and below it. */
+private const val APP_ROW_HEIGHT_DP = APP_ROW_ICON_SIZE_DP + 2 * APP_ROW_VERTICAL_PADDING_DP
 
 private const val DOCK_FOLDER_TILE_PADDING_DP = 4
 // Horizontal (and vertical) inset around the Home content column, so the dock and
@@ -2531,6 +3353,10 @@ internal fun DockFolderInPlace(
     dockLayout: DockLayout,
     appIconTag: String,
     onClose: () -> Unit,
+    // The dock's rows, which a reversed folder fills from the bottom, and the
+    // sort direction (see [dockFolderSlots]).
+    visibleRows: Int = 1,
+    isSortReversed: Boolean = false,
     onLaunchApp: (InstalledApp) -> Unit,
     onOpenAppInfo: (InstalledApp) -> Unit,
     onRemoveFromFolder: (String) -> Unit,
@@ -2544,6 +3370,7 @@ internal fun DockFolderInPlace(
     onUninstallApp: (InstalledApp) -> Unit,
     onReorderFolderMember: (appId: String, targetMemberId: String) -> Unit = { _, _ -> },
     onMemberDragStateChanged: (Boolean) -> Unit = {},
+    onMemberDragActiveChanged: (Boolean) -> Unit = {},
     dockBoundsInRoot: Rect? = null,
     dockSlotCenters: Map<DockPosition, Offset> = emptyMap(),
     // Live extent of the dock's slot lattice; slots outside it are stale
@@ -2556,10 +3383,21 @@ internal fun DockFolderInPlace(
     onMoveMemberToDock: (appId: String, row: Int, column: Int) -> Unit = { _, _, _ -> },
     onMergeMemberInto: (appId: String, targetId: String) -> Unit = { _, _ -> },
     onUndockMember: (appId: String) -> Unit = {},
+    // The other half of the same dock under "Both sides" (see
+    // [DockCard]'s companionDropTarget); null otherwise.
+    companionDropTarget: DockDropTarget? = null,
+    newRowEdgeInsetPx: Float = 0f,
+    newRowOuterSlopPx: Float = 0f,
+    appListBoundsInRoot: Rect? = null,
+    siblingDockBoundsInRoot: Rect? = null,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(enabled = true, onBack = onClose)
-    val scrollState = rememberScrollState()
+    // Only on the page on top: beneath Settings opening over it, Back is Settings'.
+    BackHandler(enabled = LocalPageOnTop.current, onBack = onClose)
+    val slots = dockFolderSlots(folder.members.size, dockIconCount, visibleRows, isSortReversed)
+    // A reversed folder opens at its bottom, where rank 1 is; the scroll clamps
+    // the start to the real end.
+    val scrollState = rememberScrollState(if (isSortReversed) Int.MAX_VALUE else 0)
     val scope = rememberCoroutineScope()
     // Same top/bottom scroll chevrons the apps list uses: shown only while there
     // is more folder to scroll to, and a tap pages by one viewport.
@@ -2601,6 +3439,7 @@ internal fun DockFolderInPlace(
                 dockIconSizeDp = dockIconSizeDp,
                 dockIconCount = dockIconCount,
                 dockLayout = dockLayout,
+                slots = slots,
                 appIconTag = appIconTag,
                 onClose = onClose,
                 onLaunchApp = onLaunchApp,
@@ -2616,6 +3455,7 @@ internal fun DockFolderInPlace(
                 onUninstallApp = onUninstallApp,
                 onReorderFolderMember = onReorderFolderMember,
                 onMemberDragStateChanged = onMemberDragStateChanged,
+                onMemberDragActiveChanged = onMemberDragActiveChanged,
                 dockBoundsInRoot = dockBoundsInRoot,
                 dockSlotCenters = dockSlotCenters,
                 dockRowCount = dockRowCount,
@@ -2626,6 +3466,11 @@ internal fun DockFolderInPlace(
                 onMoveMemberToDock = onMoveMemberToDock,
                 onMergeMemberInto = onMergeMemberInto,
                 onUndockMember = onUndockMember,
+                companionDropTarget = companionDropTarget,
+                newRowEdgeInsetPx = newRowEdgeInsetPx,
+                newRowOuterSlopPx = newRowOuterSlopPx,
+                appListBoundsInRoot = appListBoundsInRoot,
+                siblingDockBoundsInRoot = siblingDockBoundsInRoot,
             )
         }
     }
@@ -2634,9 +3479,10 @@ internal fun DockFolderInPlace(
 /**
  * The open folder's body: the member apps laid out in the *same* grid the dock
  * uses — [dockIconCount] columns of equal-width tiles at [dockIconSizeDp] — so an
- * open folder reads as if its apps were the docked apps. The members pack from
- * the top-left in rank order with a close tile (an X) last as an explicit dismiss
- * affordance (see [dockFolderSlots]). The final row is padded with empty cells so
+ * open folder reads as if its apps were the docked apps. [slots] orders the
+ * members and a close tile (an X), the explicit dismiss affordance, as the app
+ * list would with folders off: from the top-left, or from the bottom-left under a
+ * reversed sort (see [dockFolderSlots]). Rows are padded with empty cells so
  * every tile keeps its `1 / columns` width instead of a lone trailing tile
  * stretching across the row.
  *
@@ -2657,6 +3503,8 @@ internal fun DockFolderGrid(
     dockIconCount: Int,
     dockLayout: DockLayout,
     modifier: Modifier = Modifier,
+    // Row-major cells for the members and close tile; see [dockFolderSlots].
+    slots: List<FolderSlot> = dockFolderSlots(folder.members.size, dockIconCount),
     appIconTag: String = DOCK_APP_ICON_TAG,
     onClose: () -> Unit = {},
     onLaunchApp: (InstalledApp) -> Unit,
@@ -2678,6 +3526,8 @@ internal fun DockFolderGrid(
     // Latched true while a member long-press is armed so the Home carousel stops
     // claiming the same horizontal motion (see [DockFolderMemberTile]).
     onMemberDragStateChanged: (Boolean) -> Unit = {},
+    // True only while an actual member drag past touch slop is in flight.
+    onMemberDragActiveChanged: (Boolean) -> Unit = {},
     // --- Drag a member out of the folder onto the dock / app list. ---
     // The hosting dock card's bounds and its live slot lattice / occupancy, used
     // to detect when the drag leaves the folder and to resolve the drop. The
@@ -2703,12 +3553,14 @@ internal fun DockFolderGrid(
     onMoveMemberToDock: (appId: String, row: Int, column: Int) -> Unit = { _, _, _ -> },
     onMergeMemberInto: (appId: String, targetId: String) -> Unit = { _, _ -> },
     onUndockMember: (appId: String) -> Unit = {},
+    // The other half of the same dock under "Both sides"; null otherwise.
+    companionDropTarget: DockDropTarget? = null,
+    newRowEdgeInsetPx: Float = 0f,
+    newRowOuterSlopPx: Float = 0f,
+    appListBoundsInRoot: Rect? = null,
+    siblingDockBoundsInRoot: Rect? = null,
 ) {
     val columns = dockIconCount.coerceAtLeast(1)
-    // Assign the members + close tile to grid cells: the members pack from the
-    // top-left in rank order with the close tile last. `slots` is row-major, so
-    // the FlowRow lays it out directly.
-    val slots = dockFolderSlots(folder.members.size, columns)
 
     // Drag-to-reorder state, keyed by folder id so it survives the recompositions
     // a live reorder triggers (the member list changes, the folder id does not)
@@ -2735,11 +3587,21 @@ internal fun DockFolderGrid(
     val latestOnMoveMemberToDock by rememberUpdatedState(onMoveMemberToDock)
     val latestOnMergeMemberInto by rememberUpdatedState(onMergeMemberInto)
     val latestOnUndockMember by rememberUpdatedState(onUndockMember)
+    val latestCompanionDropTarget by rememberUpdatedState(companionDropTarget)
+    val latestNewRowEdgeInsetPx by rememberUpdatedState(newRowEdgeInsetPx)
+    val latestNewRowOuterSlopPx by rememberUpdatedState(newRowOuterSlopPx)
+    val latestAppListBounds by rememberUpdatedState(appListBoundsInRoot)
+    val latestSiblingDockBounds by rememberUpdatedState(siblingDockBoundsInRoot)
     val latestOnClose by rememberUpdatedState(onClose)
+    val latestOnMemberDragActiveChanged by rememberUpdatedState(onMemberDragActiveChanged)
+    DisposableEffect(Unit) {
+        onDispose { latestOnMemberDragActiveChanged(false) }
+    }
     val onMemberDragStart: (String) -> Unit = { id ->
         draggedMemberId = id
         dragOffset = Offset.Zero
         memberDragExited = false
+        latestOnMemberDragActiveChanged(true)
     }
     val onMemberDrag: (String, Offset) -> Unit = { id, delta ->
         if (memberDragExited) {
@@ -2794,13 +3656,24 @@ internal fun DockFolderGrid(
                 } else {
                     Float.POSITIVE_INFINITY
                 }
-                val target = resolveFolderMemberDrop(
+                // Released over the other half of a "Both sides" dock: still
+                // this dock, so resolve against that half rather than undocking.
+                val target = resolveDockDropWithCompanion(
                     dropCenter = center,
                     sourceFolderId = folder.id,
-                    dockBounds = latestDockBounds,
-                    dockSlotCenters = liveDockCenters,
-                    occupantByPosition = latestOccupantByPosition,
+                    own = DockDropTarget(
+                        bounds = latestDockBounds,
+                        slotCenters = liveDockCenters,
+                        occupants = latestOccupantByPosition,
+                        rowCount = latestDockRowCount,
+                        columnCount = latestDockColumnCount,
+                    ),
+                    companion = latestCompanionDropTarget,
                     mergeRadiusPx = mergeRadiusPx,
+                    newRowEdgeInsetPx = latestNewRowEdgeInsetPx,
+                    newRowOuterSlopPx = latestNewRowOuterSlopPx,
+                    appListBounds = latestAppListBounds,
+                    siblingDockBounds = latestSiblingDockBounds,
                 )
                 when (target) {
                     FolderMemberDropTarget.KeepInFolder -> {}
@@ -2817,6 +3690,7 @@ internal fun DockFolderGrid(
         draggedMemberId = null
         dragOffset = Offset.Zero
         memberDragExited = false
+        latestOnMemberDragActiveChanged(false)
     }
 
     Column(
@@ -2886,7 +3760,13 @@ internal fun DockFolderGrid(
                             modifier = Modifier.weight(1f),
                             onClose = onClose,
                         )
-                        FolderSlot.Empty -> Spacer(modifier = Modifier.weight(1f))
+                        // A dock slot's height, so the empty rows above a
+                        // reversed folder hold it at the bottom.
+                        FolderSlot.Empty -> Spacer(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(dockSlotHeightDp(dockIconSizeDp, dockLayout, LocalDensity.current.fontScale).dp),
+                        )
                     }
                 }
             }
@@ -3511,11 +4391,183 @@ internal sealed interface FolderMemberDropTarget {
  * on release — the dock doesn't move during an app-list drag, so a snapshot is
  * enough.
  */
+/**
+ * Which occupants a Home dock strip renders: both whole docks, one whole dock
+ * on a side of its own ([Personal], [Work]), or one half of a lone dock split
+ * across Both sides ([Left], [Right]).
+ */
+internal enum class DockStrip {
+    Whole,
+    Left,
+    Right,
+    Personal,
+    Work,
+}
+
 internal data class DockDropTarget(
     val bounds: Rect?,
     val slotCenters: Map<DockPosition, Offset>,
     val occupants: Map<DockPosition, String>,
+    val rowCount: Int = 0,
+    val columnCount: Int = 0,
 )
+
+/** Which rim of a dock card a drag is hovering to create a new row. */
+internal enum class DockNewRowEdge {
+    Top,
+    Bottom,
+}
+
+/**
+ * Target for dropping an icon onto a dock card's top or bottom edge drop bar
+ * to create a new row at [column] (above row 0 for [DockNewRowEdge.Top], or
+ * below the last row for [DockNewRowEdge.Bottom]).
+ */
+internal data class DockNewRowTarget(
+    val edge: DockNewRowEdge,
+    val column: Int,
+)
+
+// Depth inside a dock card's top and bottom borders that maps to the new-row
+// edge drop bar. Just past SectionCard's 16 dp padding so it stays clear of
+// every icon's merge circle across all supported column counts (4–8 icons/row).
+internal const val DOCK_NEW_ROW_EDGE_INSET_DP = 18
+
+// Forgiving overshoot outside a dock card's top/bottom border on sides that do
+// not enter the app list or a sibling dock card (e.g. pulling below a
+// bottom-placed dock without reaching Android's gesture navigation bar).
+internal const val DOCK_NEW_ROW_EDGE_OUTER_SLOP_DP = 20
+
+// Visual geometry for the segmented new-row edge drop bar. Centered inside
+// SectionCard's 16 dp vertical padding (4 dp + 8 dp + 4 dp = 16 dp) so showing
+// the bar during a drag never changes the dock card's height.
+private const val DOCK_NEW_ROW_BAR_HEIGHT_DP = 8
+private const val DOCK_NEW_ROW_BAR_VERTICAL_INSET_DP = 4
+private const val DOCK_NEW_ROW_BAR_CORNER_RADIUS_DP = 4
+
+/**
+ * Resolves whether [point] (in root coordinates) sits in a dock card's top or
+ * bottom new-row edge drop zone, and if so which [column] it targets.
+ *
+ * Inside [dockBounds], the top and bottom strips extend [edgeInsetPx] inward
+ * from the card's top and bottom edges (clamped halfway to the nearest row
+ * center so a compact dock can never steal an icon's center). On a side that
+ * does not enter [appListBounds] or [siblingDockBounds], the strip also extends
+ * [outerSlopPx] outside the card so a small overshoot toward the screen margin
+ * still lands the new row; entering [appListBounds] immediately exits the edge
+ * zone so drag-to-undock always wins.
+ */
+internal fun resolveDockNewRowEdge(
+    point: Offset,
+    dockBounds: Rect?,
+    slotCenters: Map<DockPosition, Offset>,
+    columns: Int,
+    edgeInsetPx: Float,
+    outerSlopPx: Float = 0f,
+    appListBounds: Rect? = null,
+    siblingDockBounds: Rect? = null,
+): DockNewRowTarget? {
+    if (dockBounds == null || columns <= 0 || edgeInsetPx <= 0f) return null
+    if (point.x < dockBounds.left || point.x > dockBounds.right) return null
+    // Only reject app-list points outside the dock card: on a normal Home
+    // layout the cards never overlap, while during search-time dock reveal's
+    // drop-shelf fallback the revealed dock intentionally floats over the
+    // bottom of the app list.
+    if (!dockBounds.contains(point) && appListBounds?.contains(point) == true) return null
+    if (siblingDockBounds?.contains(point) == true) return null
+
+    val minSlotY = slotCenters.values.minOfOrNull { it.y }
+    val maxSlotY = slotCenters.values.maxOfOrNull { it.y }
+    val topInnerLimit = if (minSlotY != null) {
+        minOf(dockBounds.top + edgeInsetPx, (dockBounds.top + minSlotY) / 2f)
+    } else {
+        dockBounds.top + edgeInsetPx
+    }
+    val bottomInnerLimit = if (maxSlotY != null) {
+        maxOf(dockBounds.bottom - edgeInsetPx, (dockBounds.bottom + maxSlotY) / 2f)
+    } else {
+        dockBounds.bottom - edgeInsetPx
+    }
+    val slop = outerSlopPx.coerceAtLeast(0f)
+    // Partition any gap between adjacent personal and work dock cards at its
+    // midpoint so their outer slops stay strictly disjoint (the visual edge bar
+    // highlight and the actual drop target never disagree).
+    val topSlop = if (siblingDockBounds != null && siblingDockBounds.bottom <= dockBounds.top) {
+        minOf(slop, ((dockBounds.top - siblingDockBounds.bottom) / 2f - 0.5f).coerceAtLeast(0f))
+    } else {
+        slop
+    }
+    val bottomSlop = if (siblingDockBounds != null && siblingDockBounds.top >= dockBounds.bottom) {
+        minOf(slop, (siblingDockBounds.top - dockBounds.bottom) / 2f)
+    } else {
+        slop
+    }
+    val edge = when {
+        point.y in (dockBounds.top - topSlop)..topInnerLimit -> DockNewRowEdge.Top
+        point.y in bottomInnerLimit..(dockBounds.bottom + bottomSlop) -> DockNewRowEdge.Bottom
+        else -> return null
+    }
+
+    val column = slotCenters.entries
+        .filter { (pos, _) -> pos.column in 0 until columns }
+        .minByOrNull { (_, center) -> kotlin.math.abs(center.x - point.x) }
+        ?.key?.column
+        ?: run {
+            val width = dockBounds.width
+            if (width <= 0f) 0 else (((point.x - dockBounds.left) / width) * columns).toInt().coerceIn(0, columns - 1)
+        }
+    return DockNewRowTarget(edge = edge, column = column)
+}
+
+@Composable
+private fun DockNewRowEdgeBar(
+    columns: Int,
+    hoveredColumn: Int?,
+    barTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val active = hoveredColumn != null
+    val idleSegmentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f)
+    val activeTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+    val activeSegmentColor = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = SECTION_CARD_PADDING_DP.dp,
+                vertical = DOCK_NEW_ROW_BAR_VERTICAL_INSET_DP.dp,
+            )
+            .height(DOCK_NEW_ROW_BAR_HEIGHT_DP.dp)
+            .testTag(barTag),
+        horizontalArrangement = Arrangement.spacedBy(DOCK_ITEM_SPACING_DP.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (column in 0 until columns) {
+            val isTarget = hoveredColumn == column
+            val segmentColor = when {
+                isTarget -> activeSegmentColor
+                active -> activeTrackColor
+                else -> idleSegmentColor
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(
+                        color = segmentColor,
+                        shape = RoundedCornerShape(DOCK_NEW_ROW_BAR_CORNER_RADIUS_DP.dp),
+                    )
+                    .then(
+                        if (isTarget) {
+                            Modifier.testTag("$barTag:$column")
+                        } else {
+                            Modifier
+                        },
+                    ),
+            )
+        }
+    }
+}
 
 /**
  * Drag callbacks an app-list item invokes once it is long-press-dragged. Bundled
@@ -3563,6 +4615,11 @@ internal fun canMergeIntoDockOccupant(
  * the rules. [dockBounds] is the hosting dock card's bounds; [dockSlotCenters] and
  * [occupantByPosition] are the dock's live slot lattice and occupancy (the folder
  * itself appears in both as its `folder:`-prefixed occupant id).
+ *
+ * When [newRowEdgeInsetPx] > 0 and the dock has at least one occupant, releasing
+ * inside the card's top or bottom edge drop bar (or its outer slop away from
+ * [appListBounds] / [siblingDockBounds]) resolves directly to
+ * [FolderMemberDropTarget.DockSlot] with row [DOCK_NEW_TOP_ROW] or [dockRowCount].
  */
 internal fun resolveFolderMemberDrop(
     dropCenter: Offset,
@@ -3571,7 +4628,32 @@ internal fun resolveFolderMemberDrop(
     dockSlotCenters: Map<DockPosition, Offset>,
     occupantByPosition: Map<DockPosition, String>,
     mergeRadiusPx: Float,
+    newRowEdgeInsetPx: Float = 0f,
+    newRowOuterSlopPx: Float = 0f,
+    dockRowCount: Int = 0,
+    dockColumnCount: Int = 0,
+    appListBounds: Rect? = null,
+    siblingDockBounds: Rect? = null,
 ): FolderMemberDropTarget {
+    if (newRowEdgeInsetPx > 0f && dockRowCount > 0 && dockColumnCount > 0 && occupantByPosition.isNotEmpty()) {
+        val edgeTarget = resolveDockNewRowEdge(
+            point = dropCenter,
+            dockBounds = dockBounds,
+            slotCenters = dockSlotCenters,
+            columns = dockColumnCount,
+            edgeInsetPx = newRowEdgeInsetPx,
+            outerSlopPx = newRowOuterSlopPx,
+            appListBounds = appListBounds,
+            siblingDockBounds = siblingDockBounds,
+        )
+        if (edgeTarget != null) {
+            val row = when (edgeTarget.edge) {
+                DockNewRowEdge.Top -> DOCK_NEW_TOP_ROW
+                DockNewRowEdge.Bottom -> dockRowCount
+            }
+            return FolderMemberDropTarget.DockSlot(row, edgeTarget.column)
+        }
+    }
     if (dockBounds == null || !dockBounds.contains(dropCenter)) {
         return FolderMemberDropTarget.Undock
     }
@@ -3585,6 +4667,42 @@ internal fun resolveFolderMemberDrop(
             FolderMemberDropTarget.MergeWith(occupant)
         else -> FolderMemberDropTarget.DockSlot(nearest.key.row, nearest.key.column)
     }
+}
+
+/**
+ * [resolveFolderMemberDrop] for a dock drawn as two cards ("Both sides"): a
+ * release inside the [companion] half resolves against that half — it is
+ * still the same dock, so it must never read as off-dock (an undock) — and
+ * anything else against [own]. With no companion this is
+ * [resolveFolderMemberDrop] on [own].
+ */
+internal fun resolveDockDropWithCompanion(
+    dropCenter: Offset,
+    sourceFolderId: String,
+    own: DockDropTarget,
+    companion: DockDropTarget?,
+    mergeRadiusPx: Float,
+    newRowEdgeInsetPx: Float = 0f,
+    newRowOuterSlopPx: Float = 0f,
+    appListBounds: Rect? = null,
+    siblingDockBounds: Rect? = null,
+): FolderMemberDropTarget {
+    val useCompanion = companion != null && companion.bounds?.contains(dropCenter) == true
+    val target = if (useCompanion) companion else own
+    return resolveFolderMemberDrop(
+        dropCenter = dropCenter,
+        sourceFolderId = sourceFolderId,
+        dockBounds = target.bounds,
+        dockSlotCenters = target.slotCenters,
+        occupantByPosition = target.occupants,
+        mergeRadiusPx = mergeRadiusPx,
+        newRowEdgeInsetPx = if (useCompanion) 0f else newRowEdgeInsetPx,
+        newRowOuterSlopPx = if (useCompanion) 0f else newRowOuterSlopPx,
+        dockRowCount = target.rowCount,
+        dockColumnCount = target.columnCount,
+        appListBounds = appListBounds,
+        siblingDockBounds = siblingDockBounds,
+    )
 }
 
 /**
@@ -4228,6 +5346,14 @@ internal fun AppsCard(
     // returns to Home.
     scrollResetKey: Any? = null,
     modifier: Modifier = Modifier,
+    // Called with the list's first row height in px as drawn, for the Settings
+    // preview to show exactly one row whatever its font size or name length.
+    // Only the name-beside list reports it: there every item is one row, and
+    // a name can wrap; a grid row's height is fixed by its icon and one-line
+    // label (and its folders share one item several rows tall).
+    onFirstRowHeight: ((Int) -> Unit)? = null,
+    // The Settings preview draws the list without the card's inset, at full size.
+    contentPadding: PaddingValues = PaddingValues(SECTION_CARD_PADDING_DP.dp),
     onLaunchApp: (InstalledApp) -> Unit,
     onOpenAppInfo: (InstalledApp) -> Unit,
     onToggleDock: (InstalledApp, Int) -> Unit,
@@ -4249,13 +5375,43 @@ internal fun AppsCard(
     // renders empty (content at alpha 0, layout slot preserved) so the icon reads
     // as picked up into the floating drag overlay instead of duplicated in place.
     draggedAppId: String? = null,
+    // Show a letter strip down each side of the list, which jumps the list to
+    // a letter (see [AppListLetterStrip]). Only for a name-sorted list.
+    showLetterStrip: Boolean = false,
+    // True while a finger is on a letter strip, so the launcher's carousel
+    // and pull gestures stand down for that drag.
+    onLetterStripDragChanged: (Boolean) -> Unit = {},
+    // App-list folders, blank query only. [folders] are the closed folders,
+    // listed at the visual top of the list. [openFolder], when set, is the
+    // folder open in place: [apps] are then its members, under a header that
+    // closes it, and [folders] is empty.
+    folders: List<AppListFolder> = emptyList(),
+    openFolder: AppListFolder? = null,
+    onOpenFolder: (AppListFolder) -> Unit = {},
+    onCloseFolder: () -> Unit = {},
+    // Non-null while folders are on, so the app menus offer "Move to folder".
+    folderMenu: AppFolderMenu? = null,
+    // The one-time offer to turn folders on, above the list.
+    showFoldersOffer: Boolean = false,
+    onAcceptFoldersOffer: () -> Unit = {},
+    onDismissFoldersOffer: () -> Unit = {},
+    // Shown under the open folder's header, when set.
+    openFolderNote: (@Composable () -> Unit)? = null,
+    // Shown at the top of the list, when set and no other offer is.
+    topNote: (@Composable () -> Unit)? = null,
+    // The one-time offer to show apps as a grid, above the list. Never with
+    // the folders offer, which goes first.
+    showGridOffer: Boolean = false,
+    onAcceptGridOffer: () -> Unit = {},
+    onDismissGridOffer: () -> Unit = {},
 ) {
     // "No results" means no apps AND no content sections: a content-only
     // result set still renders the scrollable list, whose bounds must stay
     // published so the carousel keeps reserving in-list vertical gestures for
     // list scrolling (clearing them here would let a pull over the results
     // open recents / the notification shade instead).
-    val hasAnyResults = apps.isNotEmpty() || contactResults.isNotEmpty() || eventResults.isNotEmpty()
+    val hasFolderItems = folders.isNotEmpty() || openFolder != null
+    val hasAnyResults = apps.isNotEmpty() || hasFolderItems || contactResults.isNotEmpty() || eventResults.isNotEmpty()
     LaunchedEffect(isLoading, hasAnyResults) {
         if (isLoading || !hasAnyResults) {
             onAppListBoundsChanged(null)
@@ -4268,12 +5424,23 @@ internal fun AppsCard(
     // query is typed — ranked under every installed match, so the store is what
     // you reach after the real results rather than instead of them.
     val showStoreSearchRow = query.isNotBlank()
-    val chevronLayoutKey = remember(apps, contactResults, eventResults, layout, reverseLayout, showStoreSearchRow) {
+    val chevronLayoutKey = remember(
+        apps,
+        folders,
+        openFolder,
+        contactResults,
+        eventResults,
+        layout,
+        reverseLayout,
+        showStoreSearchRow,
+    ) {
         AppListChevronLayoutKey(
             // Content sections change the scrollable extent just like apps do,
             // so their keys join the measured-layout fingerprint the chevrons
             // wait on.
-            appIds = apps.map { it.id } +
+            appIds = (if (openFolder != null) listOf(openFolder.id) else emptyList()) +
+                folders.map { it.id } +
+                apps.map { it.id } +
                 // The store row changes the scrollable extent exactly like an
                 // app does, so it joins the measured-layout fingerprint too.
                 (if (showStoreSearchRow) listOf(STORE_SEARCH_ROW_KEY) else emptyList()) +
@@ -4285,172 +5452,151 @@ internal fun AppsCard(
     }
     var measuredChevronLayoutKey by remember { mutableStateOf<AppListChevronLayoutKey?>(null) }
     val isCurrentAppSetMeasured = measuredChevronLayoutKey == chevronLayoutKey
-    SectionCard(
-        modifier
-            .testTag(APPS_CARD_TAG)
-            .onGloballyPositioned { coords ->
-                onCardBoundsChanged(Rect(coords.positionInRoot(), coords.size.toSize()))
-            },
-    ) {
-        if (isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 24.dp)
-                    .testTag(APPS_LOADING_TAG),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator()
+    // Recomputed only when the list, its direction or the strip's visibility
+    // changes; one pass over the display names. The strips read top to bottom
+    // as the list does, so a reversed list (item 0 at the bottom) reverses them.
+    // Inside an open folder there's too little to jump through, so no strip.
+    // Closed folders sit before the apps in data order unless the list is
+    // reversed (see appListFolderItems), so the apps' indices shift past them.
+    val letterSections = remember(apps, folders, openFolder, showLetterStrip, reverseLayout) {
+        if (showLetterStrip && openFolder == null) {
+            val offset = when {
+                reverseLayout || folders.isEmpty() -> 0
+                isGrid -> 1 // one block item; see LazyGridScope.appListFolderItems
+                else -> folders.size
             }
-        } else if (apps.isEmpty() && contactResults.isEmpty() && eventResults.isEmpty()) {
-            // The apps card is measured to a fixed height (the Home layout's
-            // `appHeight`), which in short landscape with the keyboard up can be
-            // only a row or two — shorter than the empty state. Scroll rather
-            // than clip, so the store action below the message stays reachable.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                EmptyState(
-                    icon = LauncherIcons.Search,
-                    title = stringResource(R.string.home_empty_title),
-                    body = stringResource(R.string.home_empty_body),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                // Nothing installed matched what was typed — offer to search the
-                // app store for it. Only while a query is present (a blank-query
-                // empty state means the device has no apps to list, not a failed
-                // search) and only once every enabled search source has settled,
-                // so a still-loading index can't offer to search for an app that
-                // is actually installed or about to match.
-                if (query.isNotBlank() && storeSearchReady) {
-                    TextButton(
-                        onClick = { onSearchAppStore(query) },
-                        modifier = Modifier.testTag(HOME_SEARCH_APP_STORE_TAG),
-                    ) {
-                        Text(stringResource(R.string.home_search_play_store))
+            appListLetterSections(apps.map { it.displayName })
+                .map { (letter, index) -> letter to index + offset }
+                .let { if (reverseLayout) it.asReversed() else it }
+        } else {
+            emptyList()
+        }
+    }
+    CompositionLocalProvider(LocalAppFolderMenu provides folderMenu) {
+        SectionCard(
+            contentPadding = contentPadding,
+            modifier = modifier
+                .testTag(APPS_CARD_TAG)
+                .onGloballyPositioned { coords ->
+                    onCardBoundsChanged(Rect(coords.positionInRoot(), coords.size.toSize()))
+                },
+        ) {
+            if (showFoldersOffer && !isLoading) {
+                AppFoldersOffer(onAccept = onAcceptFoldersOffer, onDismiss = onDismissFoldersOffer)
+            } else if (topNote != null && !isLoading) {
+                topNote()
+            } else if (showGridOffer && !isLoading) {
+                GridLayoutOffer(onAccept = onAcceptGridOffer, onDismiss = onDismissGridOffer)
+            }
+            if (isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp)
+                        .testTag(APPS_LOADING_TAG),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator()
+                }
+            } else if (!hasAnyResults) {
+                // The apps card is measured to a fixed height (the Home layout's
+                // `appHeight`), which in short landscape with the keyboard up can be
+                // only a row or two — shorter than the empty state. Scroll rather
+                // than clip, so the store action below the message stays reachable.
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    EmptyState(
+                        icon = LauncherIcons.Search,
+                        title = stringResource(R.string.home_empty_title),
+                        body = stringResource(R.string.home_empty_body),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    // Nothing installed matched what was typed — offer to search the
+                    // app store for it. Only while a query is present (a blank-query
+                    // empty state means the device has no apps to list, not a failed
+                    // search) and only once every enabled search source has settled,
+                    // so a still-loading index can't offer to search for an app that
+                    // is actually installed or about to match.
+                    if (query.isNotBlank() && storeSearchReady) {
+                        TextButton(
+                            onClick = { onSearchAppStore(query) },
+                            modifier = Modifier.testTag(HOME_SEARCH_APP_STORE_TAG),
+                        ) {
+                            Text(stringResource(R.string.home_search_play_store))
+                        }
                     }
                 }
-            }
-        } else {
-            val chevronDescription = stringResource(R.string.apps_list_scroll_more_hint)
-            if (isGrid) {
-                val gridState = rememberLazyGridState()
-                LaunchedEffect(scrollResetKey) { gridState.scrollToItem(0) }
-                // In reverseLayout, the visual top is at the END of the data,
-                // so the chevron predicate that asks "can we scroll visually
-                // up / down" swaps to canScrollForward / canScrollBackward
-                // respectively.
-                val canScrollUp = { if (reverseLayout) gridState.canScrollForward else gridState.canScrollBackward }
-                val canScrollDown = { if (reverseLayout) gridState.canScrollBackward else gridState.canScrollForward }
-                // layoutInfo is state rewritten after every measure pass, so
-                // reading it directly in composition subscribes this whole
-                // card scope to every frame of a fling. derivedStateOf
-                // confines the invalidation to the measured/not-measured flip.
-                val viewportMeasured by remember(gridState) {
-                    derivedStateOf { gridState.layoutInfo.viewportSize.height > 0 }
-                }
-                val chevronsReady = overflowChevronsReady &&
-                    isCurrentAppSetMeasured &&
-                    viewportMeasured
-                val scope = rememberCoroutineScope()
-                AppListOverflowChevronBox(
-                    canScrollUp = canScrollUp,
-                    canScrollDown = canScrollDown,
-                    chevronsReady = chevronsReady,
-                    topChevronContentDescription = chevronDescription,
-                    bottomChevronContentDescription = chevronDescription,
-                    onScrollPageUp = {
-                        scope.launch { gridState.scrollOneVisualPage(up = true, reverseLayout = reverseLayout) }
-                    },
-                    onScrollPageDown = {
-                        scope.launch { gridState.scrollOneVisualPage(up = false, reverseLayout = reverseLayout) }
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    IconOnlyAppGrid(
-                        apps = apps,
-                        dockLimit = dockLimit,
-                        iconSizeDp = iconSizeDp,
-                        showLabel = showLabels,
-                        highlightFirst = highlightFirst,
-                        reverseLayout = reverseLayout,
-                        query = query,
-                        onSearchAppStore = onSearchAppStore,
-                        contactResults = contactResults,
-                        eventResults = eventResults,
-                        onOpenContact = onOpenContact,
-                        onToggleStarred = onToggleStarred,
-                        onContactLongPress = onContactLongPress,
-                        onOpenEvent = onOpenEvent,
-                        state = gridState,
-                        onBoundsChanged = { bounds ->
-                            onAppListBoundsChanged(bounds)
-                            measuredChevronLayoutKey = chevronLayoutKey
-                        },
-                        onLaunchApp = onLaunchApp,
-                        onOpenAppInfo = onOpenAppInfo,
-                        onToggleDock = onToggleDock,
-                        onResetRank = onResetRank,
-                        onRenameApp = onRenameApp,
-                        onSetAppIconOverride = onSetAppIconOverride,
-                        onClearAppIconOverride = onClearAppIconOverride,
-                        onSetAppBadge = onSetAppBadge,
-                        onHideApp = onHideApp,
-                        onUninstallApp = onUninstallApp,
-                        appDrag = appDrag,
-                        draggedAppId = draggedAppId,
-                    )
-                }
             } else {
-                val listState = rememberLazyListState()
-                LaunchedEffect(scrollResetKey) { listState.scrollToItem(0) }
-                val canScrollUp = { if (reverseLayout) listState.canScrollForward else listState.canScrollBackward }
-                val canScrollDown = { if (reverseLayout) listState.canScrollBackward else listState.canScrollForward }
-                // Same derivedStateOf rationale as the icon-only branch above:
-                // don't subscribe this scope to every-frame layoutInfo writes.
-                val viewportMeasured by remember(listState) {
-                    derivedStateOf { listState.layoutInfo.viewportSize.height > 0 }
-                }
-                val chevronsReady = overflowChevronsReady &&
-                    isCurrentAppSetMeasured &&
-                    viewportMeasured
-                val scope = rememberCoroutineScope()
-                AppListOverflowChevronBox(
-                    canScrollUp = canScrollUp,
-                    canScrollDown = canScrollDown,
-                    chevronsReady = chevronsReady,
-                    topChevronContentDescription = chevronDescription,
-                    bottomChevronContentDescription = chevronDescription,
-                    onScrollPageUp = {
-                        scope.launch { listState.scrollOneVisualPage(up = true, reverseLayout = reverseLayout) }
-                    },
-                    onScrollPageDown = {
-                        scope.launch { listState.scrollOneVisualPage(up = false, reverseLayout = reverseLayout) }
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    LazyColumn(
-                        state = listState,
-                        reverseLayout = reverseLayout,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .onGloballyPositioned { coords ->
-                                onAppListBoundsChanged(
-                                    Rect(coords.positionInRoot(), coords.size.toSize()),
-                                )
-                                measuredChevronLayoutKey = chevronLayoutKey
-                            }
-                            .testTag(APPS_LIST_TAG),
-                    ) {
-                        itemsIndexed(apps, key = { _, app -> app.id }) { index, app ->
-                            AppRow(
-                                app = app,
-                                isActive = highlightFirst && index == 0,
+                val chevronDescription = stringResource(R.string.apps_list_scroll_more_hint)
+                if (isGrid) {
+                    val gridState = rememberLazyGridState()
+                    LaunchedEffect(scrollResetKey) { gridState.scrollToItem(0) }
+                    // In reverseLayout, the visual top is at the END of the data,
+                    // so the chevron predicate that asks "can we scroll visually
+                    // up / down" swaps to canScrollForward / canScrollBackward
+                    // respectively.
+                    val canScrollUp = { if (reverseLayout) gridState.canScrollForward else gridState.canScrollBackward }
+                    val canScrollDown = { if (reverseLayout) gridState.canScrollBackward else gridState.canScrollForward }
+                    // layoutInfo is state rewritten after every measure pass, so
+                    // reading it directly in composition subscribes this whole
+                    // card scope to every frame of a fling. derivedStateOf
+                    // confines the invalidation to the measured/not-measured flip.
+                    val viewportMeasured by remember(gridState) {
+                        derivedStateOf { gridState.layoutInfo.viewportSize.height > 0 }
+                    }
+                    val chevronsReady = overflowChevronsReady &&
+                        isCurrentAppSetMeasured &&
+                        viewportMeasured
+                    val scope = rememberCoroutineScope()
+                    val jumpToLetter: (Int) -> Unit = { index -> scope.launch { gridState.scrollToItem(index) } }
+                    Row(modifier = Modifier.weight(1f)) {
+                        if (letterSections.isNotEmpty()) {
+                            AppListLetterStrip(
+                                sections = letterSections,
+                                onJump = jumpToLetter,
+                                onDragChanged = onLetterStripDragChanged,
+                                tag = APP_LIST_LETTER_STRIP_START_TAG,
+                            )
+                        }
+                        AppListOverflowChevronBox(
+                            canScrollUp = canScrollUp,
+                            canScrollDown = canScrollDown,
+                            chevronsReady = chevronsReady,
+                            topChevronContentDescription = chevronDescription,
+                            bottomChevronContentDescription = chevronDescription,
+                            onScrollPageUp = {
+                                scope.launch { gridState.scrollOneVisualPage(up = true, reverseLayout = reverseLayout) }
+                            },
+                            onScrollPageDown = {
+                                scope.launch { gridState.scrollOneVisualPage(up = false, reverseLayout = reverseLayout) }
+                            },
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            IconOnlyAppGrid(
+                                apps = apps,
                                 dockLimit = dockLimit,
+                                iconSizeDp = iconSizeDp,
+                                showLabel = showLabels,
+                                highlightFirst = highlightFirst,
+                                reverseLayout = reverseLayout,
+                                query = query,
+                                onSearchAppStore = onSearchAppStore,
+                                contactResults = contactResults,
+                                eventResults = eventResults,
+                                onOpenContact = onOpenContact,
+                                onToggleStarred = onToggleStarred,
+                                onContactLongPress = onContactLongPress,
+                                onOpenEvent = onOpenEvent,
+                                state = gridState,
+                                onBoundsChanged = { bounds ->
+                                    onAppListBoundsChanged(bounds)
+                                    measuredChevronLayoutKey = chevronLayoutKey
+                                },
                                 onLaunchApp = onLaunchApp,
                                 onOpenAppInfo = onOpenAppInfo,
                                 onToggleDock = onToggleDock,
@@ -4462,24 +5608,258 @@ internal fun AppsCard(
                                 onHideApp = onHideApp,
                                 onUninstallApp = onUninstallApp,
                                 appDrag = appDrag,
-                                isDragged = appDrag != null && app.id == draggedAppId,
+                                draggedAppId = draggedAppId,
+                                folders = folders,
+                                openFolder = openFolder,
+                                onOpenFolder = onOpenFolder,
+                                onCloseFolder = onCloseFolder,
+                                openFolderNote = openFolderNote,
                             )
                         }
-                        if (showStoreSearchRow) {
-                            storeSearchItem(query = query, onSearchAppStore = onSearchAppStore)
+                        if (letterSections.isNotEmpty()) {
+                            AppListLetterStrip(
+                                sections = letterSections,
+                                onJump = jumpToLetter,
+                                onDragChanged = onLetterStripDragChanged,
+                                tag = APP_LIST_LETTER_STRIP_END_TAG,
+                                isAccessibilityDuplicate = true,
+                            )
                         }
-                        contentSearchSectionItems(
-                            contactResults = contactResults,
-                            eventResults = eventResults,
-                            hasItemsAbove = apps.isNotEmpty() || showStoreSearchRow,
-                            appsEmpty = apps.isEmpty(),
-                            highlightFirst = highlightFirst,
-                            onOpenContact = onOpenContact,
-                            onToggleStarred = onToggleStarred,
-                            onContactLongPress = onContactLongPress,
-                            onOpenEvent = onOpenEvent,
-                        )
                     }
+                } else {
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(scrollResetKey) { listState.scrollToItem(0) }
+                    if (onFirstRowHeight != null) {
+                        LaunchedEffect(listState) {
+                            snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size }
+                                .collect { if (it != null) onFirstRowHeight(it) }
+                        }
+                    }
+                    val canScrollUp = { if (reverseLayout) listState.canScrollForward else listState.canScrollBackward }
+                    val canScrollDown = { if (reverseLayout) listState.canScrollBackward else listState.canScrollForward }
+                    // Same derivedStateOf rationale as the icon-only branch above:
+                    // don't subscribe this scope to every-frame layoutInfo writes.
+                    val viewportMeasured by remember(listState) {
+                        derivedStateOf { listState.layoutInfo.viewportSize.height > 0 }
+                    }
+                    val chevronsReady = overflowChevronsReady &&
+                        isCurrentAppSetMeasured &&
+                        viewportMeasured
+                    val scope = rememberCoroutineScope()
+                    val jumpToLetter: (Int) -> Unit = { index -> scope.launch { listState.scrollToItem(index) } }
+                    Row(modifier = Modifier.weight(1f)) {
+                        if (letterSections.isNotEmpty()) {
+                            AppListLetterStrip(
+                                sections = letterSections,
+                                onJump = jumpToLetter,
+                                onDragChanged = onLetterStripDragChanged,
+                                tag = APP_LIST_LETTER_STRIP_START_TAG,
+                            )
+                        }
+                        AppListOverflowChevronBox(
+                            canScrollUp = canScrollUp,
+                            canScrollDown = canScrollDown,
+                            chevronsReady = chevronsReady,
+                            topChevronContentDescription = chevronDescription,
+                            bottomChevronContentDescription = chevronDescription,
+                            onScrollPageUp = {
+                                scope.launch { listState.scrollOneVisualPage(up = true, reverseLayout = reverseLayout) }
+                            },
+                            onScrollPageDown = {
+                                scope.launch { listState.scrollOneVisualPage(up = false, reverseLayout = reverseLayout) }
+                            },
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                        ) {
+                            LazyColumn(
+                                state = listState,
+                                reverseLayout = reverseLayout,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onGloballyPositioned { coords ->
+                                        onAppListBoundsChanged(
+                                            Rect(coords.positionInRoot(), coords.size.toSize()),
+                                        )
+                                        measuredChevronLayoutKey = chevronLayoutKey
+                                    }
+                                    .testTag(APPS_LIST_TAG),
+                            ) {
+                                if (!reverseLayout) {
+                                    appListFolderItems(folders, openFolder, reverseLayout, onOpenFolder, openFolderNote)
+                                } else {
+                                    appListFolderCloseItem(openFolder, onCloseFolder)
+                                }
+                                itemsIndexed(apps, key = { _, app -> app.id }) { index, app ->
+                                    AppRow(
+                                        app = app,
+                                        isActive = highlightFirst && index == 0,
+                                        dockLimit = dockLimit,
+                                        onLaunchApp = onLaunchApp,
+                                        onOpenAppInfo = onOpenAppInfo,
+                                        onToggleDock = onToggleDock,
+                                        onResetRank = onResetRank,
+                                        onRenameApp = onRenameApp,
+                                        onSetAppIconOverride = onSetAppIconOverride,
+                                        onClearAppIconOverride = onClearAppIconOverride,
+                                        onSetAppBadge = onSetAppBadge,
+                                        onHideApp = onHideApp,
+                                        onUninstallApp = onUninstallApp,
+                                        appDrag = appDrag,
+                                        isDragged = appDrag != null && app.id == draggedAppId,
+                                    )
+                                }
+                                if (reverseLayout) {
+                                    appListFolderItems(folders, openFolder, reverseLayout, onOpenFolder, openFolderNote)
+                                } else {
+                                    appListFolderCloseItem(openFolder, onCloseFolder)
+                                }
+                                if (showStoreSearchRow) {
+                                    storeSearchItem(query = query, onSearchAppStore = onSearchAppStore)
+                                }
+                                contentSearchSectionItems(
+                                    contactResults = contactResults,
+                                    eventResults = eventResults,
+                                    hasItemsAbove = apps.isNotEmpty() || showStoreSearchRow,
+                                    appsEmpty = apps.isEmpty(),
+                                    highlightFirst = highlightFirst,
+                                    onOpenContact = onOpenContact,
+                                    onToggleStarred = onToggleStarred,
+                                    onContactLongPress = onContactLongPress,
+                                    onOpenEvent = onOpenEvent,
+                                )
+                            }
+                        }
+                        if (letterSections.isNotEmpty()) {
+                            AppListLetterStrip(
+                                sections = letterSections,
+                                onJump = jumpToLetter,
+                                onDragChanged = onLetterStripDragChanged,
+                                tag = APP_LIST_LETTER_STRIP_END_TAG,
+                                isAccessibilityDuplicate = true,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Width of each letter strip: wide enough to land a thumb on, narrow enough to
+// leave the list its width.
+private const val APP_LIST_LETTER_STRIP_WIDTH_DP = 32
+
+/**
+ * A letter strip beside the app list: each letter present in the list, top to
+ * bottom in the list's own visual order. Touching or sliding over it jumps the
+ * list to that letter (contacts-style fast scroll), with a haptic tick per
+ * letter. Every letter is labeled: on a strip too short for `labelSmall`, the
+ * labels shrink to fit their slices rather than drop out. Each label is also a
+ * button for TalkBack, except on a strip that [isAccessibilityDuplicate]s
+ * another (the list's second side), which TalkBack skips so it reads each
+ * letter once.
+ *
+ * The strip is tagged [tag] and each label `"$tag:$letter"`.
+ */
+@Composable
+internal fun AppListLetterStrip(
+    sections: List<Pair<String, Int>>,
+    onJump: (index: Int) -> Unit,
+    onDragChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    tag: String = APP_LIST_LETTER_STRIP_START_TAG,
+    isAccessibilityDuplicate: Boolean = false,
+) {
+    val haptics = LocalHapticFeedback.current
+    var activeLetter by remember { mutableStateOf<String?>(null) }
+    val latestSections by rememberUpdatedState(sections)
+    val latestOnJump by rememberUpdatedState(onJump)
+    val latestOnDragChanged by rememberUpdatedState(onDragChanged)
+    BoxWithConstraints(
+        modifier = modifier
+            .width(APP_LIST_LETTER_STRIP_WIDTH_DP.dp)
+            .fillMaxHeight()
+            .testTag(tag)
+            .then(if (isAccessibilityDuplicate) Modifier.semantics { hideFromAccessibility() } else Modifier)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    latestOnDragChanged(true)
+                    fun jumpAt(y: Float) {
+                        val entries = latestSections
+                        if (entries.isEmpty() || size.height <= 0) return
+                        val slot = (y / size.height * entries.size).toInt().coerceIn(0, entries.lastIndex)
+                        val (letter, index) = entries[slot]
+                        if (letter != activeLetter) {
+                            activeLetter = letter
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            latestOnJump(index)
+                        }
+                    }
+                    try {
+                        down.consume()
+                        jumpAt(down.position.y)
+                        while (true) {
+                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            change.consume()
+                            jumpAt(change.position.y)
+                        }
+                    } finally {
+                        activeLetter = null
+                        latestOnDragChanged(false)
+                    }
+                }
+            },
+    ) {
+        // Section i owns the slice [i, i+1) * height / count — exactly the
+        // slice the drag maps to it above — and its label is centered on that
+        // slice by the same arithmetic, so a tap on a label always lands on its
+        // letter. A label is at most one slice tall, so labels never overlap.
+        val baseStyle = MaterialTheme.typography.labelSmall
+        val sliceHeight = maxHeight / sections.size.coerceAtLeast(1)
+        val labelStyle = with(LocalDensity.current) {
+            // A label measures up to a pixel taller than its line height once
+            // rounded to the pixel grid, so leave that pixel spare.
+            val fontPx = minOf(baseStyle.fontSize.toPx(), floor(sliceHeight.toPx()) - 1f).coerceAtLeast(1f)
+            val fontSize = fontPx.toSp()
+            baseStyle.copy(fontSize = fontSize, lineHeight = fontSize)
+        }
+        Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                sections.forEach { (letter, index) ->
+                    Text(
+                        text = letter,
+                        style = labelStyle,
+                        color = if (letter == activeLetter) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        modifier = Modifier
+                            .testTag("$tag:$letter")
+                            .semantics {
+                                role = Role.Button
+                                onClick {
+                                    onJump(index)
+                                    true
+                                }
+                            },
+                    )
+                }
+            },
+        ) { measurables, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val placeables = measurables.map { it.measure(loose) }
+            val height = constraints.maxHeight
+            layout(constraints.maxWidth, height) {
+                placeables.forEachIndexed { i, placeable ->
+                    val centerY = (i + 0.5f) * height / sections.size
+                    placeable.place(
+                        x = (constraints.maxWidth - placeable.width) / 2,
+                        y = (centerY - placeable.height / 2f).roundToInt(),
+                    )
                 }
             }
         }
@@ -4550,6 +5930,12 @@ internal fun IconOnlyAppGrid(
     // The app currently being dragged out of the list, if any; its tile renders
     // empty so the icon reads as picked up into the floating drag overlay.
     draggedAppId: String? = null,
+    // App-list folders; see AppsCard.
+    folders: List<AppListFolder> = emptyList(),
+    openFolder: AppListFolder? = null,
+    onOpenFolder: (AppListFolder) -> Unit = {},
+    onCloseFolder: () -> Unit = {},
+    openFolderNote: (@Composable () -> Unit)? = null,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive((iconSizeDp + 8).dp),
@@ -4570,6 +5956,11 @@ internal fun IconOnlyAppGrid(
             if (reverseLayout) Alignment.Bottom else Alignment.Top,
         ),
     ) {
+        if (!reverseLayout) {
+            appListFolderItems(folders, openFolder, iconSizeDp, showLabel, onOpenFolder, openFolderNote)
+        } else {
+            appListFolderCloseItem(openFolder, iconSizeDp, showLabel, onCloseFolder)
+        }
         itemsIndexed(apps, key = { _, app -> app.id }) { index, app ->
             IconOnlyAppButton(
                 app = app,
@@ -4590,6 +5981,11 @@ internal fun IconOnlyAppGrid(
                 appDrag = appDrag,
                 isDragged = appDrag != null && app.id == draggedAppId,
             )
+        }
+        if (reverseLayout) {
+            appListFolderItems(folders, openFolder, iconSizeDp, showLabel, onOpenFolder, openFolderNote, fillFromBottom = true)
+        } else {
+            appListFolderCloseItem(openFolder, iconSizeDp, showLabel, onCloseFolder)
         }
         val showStoreSearchRow = query.isNotBlank()
         if (showStoreSearchRow) {
@@ -4612,6 +6008,97 @@ internal fun IconOnlyAppGrid(
         )
     }
 }
+
+/**
+ * The app-list folder items: the open folder's header, or the closed folders.
+ * They go at the visual top of the list, which is the data start, or the data
+ * end when [reverseLayout] puts item 0 at the bottom; the caller places the
+ * call accordingly, and this reverses the folders so they still read top to
+ * bottom in folder order.
+ */
+private fun LazyListScope.appListFolderItems(
+    folders: List<AppListFolder>,
+    openFolder: AppListFolder?,
+    reverseLayout: Boolean,
+    onOpenFolder: (AppListFolder) -> Unit,
+    openFolderNote: (@Composable () -> Unit)?,
+) {
+    if (openFolder != null) {
+        // The note goes under the header: before it in data order when the
+        // list is reversed, since item 0 is then at the bottom.
+        val note = openFolderNote
+        if (reverseLayout && note != null) item(key = APP_LIST_FOLDER_NOTE_KEY) { note() }
+        item(key = APP_LIST_FOLDER_HEADER_KEY) { AppListFolderHeader(openFolder) }
+        if (!reverseLayout && note != null) item(key = APP_LIST_FOLDER_NOTE_KEY) { note() }
+    }
+    items(if (reverseLayout) folders.asReversed() else folders, key = { folder -> folder.id }) { folder ->
+        AppListFolderRow(folder, iconSizeDp = APP_ROW_ICON_SIZE_DP, onOpen = onOpenFolder)
+    }
+}
+
+/**
+ * [LazyListScope.appListFolderItems] for the icon grid. The closed folders are
+ * one full-width block of tiles rather than grid items: `reverseLayout` flips
+ * a grid's rows but not the order within a row, so no item order reads
+ * left to right, top to bottom in both directions (Codex on PR #850). Inside
+ * one item, the order is the block's own. It also keeps folders on rows of
+ * their own, apart from the apps.
+ */
+private fun LazyGridScope.appListFolderItems(
+    folders: List<AppListFolder>,
+    openFolder: AppListFolder?,
+    iconSizeDp: Int,
+    showLabel: Boolean,
+    onOpenFolder: (AppListFolder) -> Unit,
+    openFolderNote: (@Composable () -> Unit)?,
+    fillFromBottom: Boolean = false,
+) {
+    if (openFolder != null) {
+        // Header and note in one full-width item, so a reversed grid can't
+        // swap them.
+        item(key = APP_LIST_FOLDER_HEADER_KEY, span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                AppListFolderHeader(openFolder)
+                openFolderNote?.invoke()
+            }
+        }
+    }
+    if (folders.isNotEmpty()) {
+        item(key = APP_LIST_FOLDER_BLOCK_KEY, span = { GridItemSpan(maxLineSpan) }) {
+            AppListFolderTileBlock(folders, iconSizeDp = iconSizeDp, showLabel = showLabel, onOpen = onOpenFolder, fillFromBottom = fillFromBottom)
+        }
+    }
+}
+
+private const val APP_LIST_FOLDER_BLOCK_KEY = "app_list_folder_block"
+
+private const val APP_LIST_FOLDER_HEADER_KEY = "app_list_folder_header"
+private const val APP_LIST_FOLDER_CLOSE_KEY = "app_list_folder_close"
+
+/**
+ * The open folder's close (✕) item, as dock folders have. It goes at the
+ * list's visual bottom, where a thumb is: after the apps, or, in a reversed
+ * list that grows up from the bottom, where the first app would go. The caller
+ * places the call accordingly.
+ */
+private fun LazyListScope.appListFolderCloseItem(openFolder: AppListFolder?, onCloseFolder: () -> Unit) {
+    if (openFolder == null) return
+    item(key = APP_LIST_FOLDER_CLOSE_KEY) { AppListFolderCloseRow(onClose = onCloseFolder) }
+}
+
+/** [LazyListScope.appListFolderCloseItem] for the icon grid: a tile in an app tile's footprint. */
+private fun LazyGridScope.appListFolderCloseItem(
+    openFolder: AppListFolder?,
+    iconSizeDp: Int,
+    showLabel: Boolean,
+    onCloseFolder: () -> Unit,
+) {
+    if (openFolder == null) return
+    item(key = APP_LIST_FOLDER_CLOSE_KEY) {
+        AppListFolderCloseTile(iconSizeDp = iconSizeDp, showLabel = showLabel, onClose = onCloseFolder)
+    }
+}
+private const val APP_LIST_FOLDER_NOTE_KEY = "app_list_folder_note"
 
 /**
  * The typed-search content sections (contacts, then calendar events), appended
@@ -5314,7 +6801,7 @@ private fun AppRow(
                         )
                     },
                 )
-                .padding(horizontal = 4.dp, vertical = 8.dp)
+                .padding(horizontal = 4.dp, vertical = APP_ROW_VERTICAL_PADDING_DP.dp)
                 .testTag("$APP_ROW_TAG:${app.displayName}"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -5384,6 +6871,9 @@ private fun AppActionsMenu(
     // no android:configChanges, so a plain remember resets to false on
     // recreation and the saveable text below could never be shown again.
     var editDialogVisible by rememberSaveable(app.id) { mutableStateOf(false) }
+    // Present only on the app list and dock while folders are on (see LocalAppFolderMenu).
+    val folderMenu = LocalAppFolderMenu.current
+    var folderDialogVisible by rememberSaveable(app.id) { mutableStateOf(false) }
     LauncherDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
@@ -5435,6 +6925,16 @@ private fun AppActionsMenu(
                 editDialogVisible = true
             },
         )
+        if (folderMenu != null) {
+            DropdownMenuItem(
+                text = { LauncherMenuItemText(stringResource(R.string.app_menu_move_to_folder)) },
+                modifier = Modifier.testTag("$MOVE_TO_FOLDER_ACTION_TAG:${app.displayName}"),
+                onClick = {
+                    onDismiss()
+                    folderDialogVisible = true
+                },
+            )
+        }
         DropdownMenuItem(
             text = { LauncherMenuItemText(stringResource(R.string.app_menu_hide)) },
             modifier = Modifier.testTag("$HIDE_APP_ACTION_TAG:${app.displayName}"),
@@ -5456,6 +6956,21 @@ private fun AppActionsMenu(
                 },
             )
         }
+    }
+    if (folderDialogVisible && folderMenu != null) {
+        AppFolderPickerDialog(
+            folders = folderMenu.folders,
+            current = folderMenu.folderOf(app),
+            onPick = { key ->
+                folderMenu.onMove(app, key)
+                folderDialogVisible = false
+            },
+            onCreate = { name, icon ->
+                folderMenu.onCreate(app, name, icon)
+                folderDialogVisible = false
+            },
+            onDismiss = { folderDialogVisible = false },
+        )
     }
     if (editDialogVisible) {
         EditAppDialog(
@@ -5576,6 +7091,15 @@ internal fun EditAppDialogContent(
     // Saveable so the badge picker re-opens over the restored Edit dialog after
     // a configuration change, rather than silently collapsing back to it.
     var badgePickerVisible by rememberSaveable(app.id) { mutableStateOf(false) }
+    // The folder picked in the folder row, filed only on Save like the name:
+    // filing it at once would move the app out of an open folder and dispose
+    // this dialog, unsaved, with it (Codex on PR #868).
+    val folderMenu = LocalAppFolderMenu.current
+    val folderChoice = rememberSaveable(app.id, saver = PendingFolderChoice.Saver) { PendingFolderChoice() }
+    val save = {
+        onSave(text)
+        folderMenu?.let { folderChoice.apply(app, it) }
+    }
     val hasOverride = !app.customName.isNullOrBlank()
     val hasIconOverride = app.customIconPath != null
     Column(
@@ -5624,13 +7148,15 @@ internal fun EditAppDialogContent(
             app = app,
             onChooseBadge = { badgePickerVisible = true },
         )
+        // Only where "Move to folder" is offered: the app list, folders on.
+        folderMenu?.let { menu -> EditAppDialogFolderRow(app, menu, folderChoice) }
         TextField(
             value = text,
             onValueChange = { text = it },
             singleLine = true,
             label = { Text(stringResource(R.string.edit_app_dialog_label)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onSave(text) }),
+            keyboardActions = KeyboardActions(onDone = { save() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(EDIT_APP_DIALOG_FIELD_TAG),
@@ -5667,7 +7193,7 @@ internal fun EditAppDialogContent(
                 Text(stringResource(R.string.edit_app_dialog_cancel))
             }
             TextButton(
-                onClick = { onSave(text) },
+                onClick = { save() },
                 modifier = Modifier.testTag(EDIT_APP_DIALOG_SAVE_TAG),
             ) {
                 Text(stringResource(R.string.edit_app_dialog_save))
@@ -5681,6 +7207,134 @@ internal fun EditAppDialogContent(
                 onSetBadge(glyph)
             },
             onDismiss = { badgePickerVisible = false },
+        )
+    }
+}
+
+/**
+ * The folder picked in [EditAppDialogFolderRow] and not yet saved: an existing
+ * folder (or none), a new folder to make, or no change.
+ */
+@Stable
+private class PendingFolderChoice(
+    picked: Boolean = false,
+    key: String? = null,
+    newName: String? = null,
+    newIcon: FolderIcon = FolderIcon.Folder,
+) {
+    var picked by mutableStateOf(picked)
+        private set
+    var key by mutableStateOf(key)
+        private set
+    var newName by mutableStateOf(newName)
+        private set
+    var newIcon by mutableStateOf(newIcon)
+        private set
+
+    fun pick(folderKey: String?) {
+        picked = true
+        key = folderKey
+        newName = null
+    }
+
+    fun create(name: String, icon: FolderIcon) {
+        picked = true
+        key = null
+        newName = name
+        newIcon = icon
+    }
+
+    /** Files [app] as picked, if anything was. */
+    fun apply(app: InstalledApp, menu: AppFolderMenu) {
+        if (!picked) return
+        val name = newName
+        when {
+            name != null -> menu.onCreate(app, name, newIcon)
+            key != menu.folderOf(app) -> menu.onMove(app, key)
+        }
+    }
+
+    companion object {
+        val Saver: Saver<PendingFolderChoice, Any> = listSaver(
+            save = { listOf(it.picked, it.key, it.newName, it.newIcon.storageKey) },
+            restore = {
+                PendingFolderChoice(
+                    picked = it[0] as Boolean,
+                    key = it[1] as String?,
+                    newName = it[2] as String?,
+                    newIcon = FolderIcon.fromStorageKey(it[3] as String) ?: FolderIcon.Folder,
+                )
+            },
+        )
+    }
+}
+
+/**
+ * The app's folder in [EditAppDialogContent], below the badge row, with its
+ * icon and name; tapping it opens the same picker "Move to folder" does
+ * (maintainer, 2026-11-19). The pick shows here and is filed on Save.
+ */
+@Composable
+private fun EditAppDialogFolderRow(app: InstalledApp, menu: AppFolderMenu, choice: PendingFolderChoice) {
+    var pickerVisible by rememberSaveable(app.id) { mutableStateOf(false) }
+    val currentKey = if (choice.picked) choice.key else menu.folderOf(app)
+    val newName = choice.newName
+    val current = if (newName != null) {
+        null
+    } else {
+        menu.folders.firstOrNull { it.key == currentKey }
+    }
+    val currentLabel = when {
+        newName != null -> newName
+        current != null -> folderLabel(current)
+        else -> stringResource(R.string.app_folder_picker_none)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(EDIT_APP_DIALOG_FOLDER_ROW_TAG),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // The 48 dp footprint of the icon and badge rows above, so the three
+        // columns line up.
+        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = (if (newName != null) choice.newIcon else current?.icon ?: FolderIcon.Folder).vector(),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.edit_app_dialog_folder_label),
+                // Lined up with the button text below, as the badge row does.
+                modifier = Modifier.padding(start = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            TextButton(
+                onClick = { pickerVisible = true },
+                modifier = Modifier.testTag(EDIT_APP_DIALOG_FOLDER_TAG),
+            ) {
+                Text(currentLabel)
+            }
+        }
+    }
+    if (pickerVisible) {
+        AppFolderPickerDialog(
+            folders = menu.folders,
+            current = currentKey,
+            onPick = { key ->
+                choice.pick(key)
+                pickerVisible = false
+            },
+            onCreate = { name, icon ->
+                choice.create(name, icon)
+                pickerVisible = false
+            },
+            onDismiss = { pickerVisible = false },
         )
     }
 }
@@ -5845,6 +7499,11 @@ private fun DockedAppButton(
     isDragged: Boolean,
     dragOffset: Offset,
     modifier: Modifier = Modifier,
+    // True while the dragged icon is rendered in the top-level
+    // [FolderMemberDragOverlay] (hovering a new-row edge bar or dragged off
+    // the card), so the in-grid tile hides itself without tearing down its
+    // layout slot or gesture coroutine.
+    isFloating: Boolean = false,
     // True while another icon is being dragged onto this one: the slot morphs
     // into a closed-folder preview tile (the existing app shown inside a folder
     // background) so a release here reads as "drop to put these in a folder."
@@ -5919,7 +7578,9 @@ private fun DockedAppButton(
             }
             .zIndex(if (isDragged) 1f else 0f)
             .graphicsLayer {
-                if (isDragged) {
+                if (isFloating) {
+                    alpha = 0f
+                } else if (isDragged) {
                     translationX = dragOffset.x
                     translationY = dragOffset.y
                     scaleX = 1.1f
@@ -6196,6 +7857,87 @@ private fun DockAddButton(
 }
 
 /**
+ * The Folders page in Settings: the switch, editing and restoring folders, and
+ * both ways of sorting apps into them, which show only with folders on.
+ */
+@Composable
+private fun FoldersSettingsRows(
+    state: LauncherUiState,
+    onAppFoldersEnabledChanged: (Boolean) -> Unit,
+    onAiSortEnabledChanged: (Boolean) -> Unit,
+    onResortAppsWithAi: () -> Unit,
+    playSortActions: PlaySortActions,
+    onRestoreAppFolders: () -> Unit,
+    onNewAppFolder: (String, FolderIcon) -> Unit,
+    onEditAppFolder: (AppFolderDef, String, FolderIcon) -> Unit,
+    onDeleteAppFolder: (AppFolderDef) -> Unit,
+    onMergeAppFolder: (AppFolderDef, AppFolderDef) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.GroupIntoFolders),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(
+            stringResource(R.string.settings_app_folders_title),
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Switch(
+            checked = state.isAppFoldersEnabled,
+            onCheckedChange = onAppFoldersEnabledChanged,
+            modifier = Modifier.testTag(APP_FOLDERS_SWITCH_TAG),
+        )
+    }
+    if (state.isAppFoldersEnabled) {
+        var editingFolders by rememberSaveable { mutableStateOf(false) }
+        TextButton(
+            onClick = { editingFolders = true },
+            modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.EditFolders).testTag(APP_FOLDERS_EDIT_TAG),
+        ) {
+            Text(stringResource(R.string.settings_app_folders_edit))
+        }
+        if (editingFolders) {
+            val menu = AppFolderMenu(
+                folders = state.appFolders,
+                folderOf = { null },
+                onMove = { _, _ -> },
+                onCreate = { _, _, _ -> },
+                onEdit = onEditAppFolder,
+                onDelete = onDeleteAppFolder,
+                onMerge = onMergeAppFolder,
+            )
+            CompositionLocalProvider(LocalAppFolderMenu provides menu) {
+                EditAppFoldersDialog(
+                    folders = state.appFolders,
+                    onCreate = onNewAppFolder,
+                    onDismiss = { editingFolders = false },
+                )
+            }
+        }
+    }
+    if (state.isAppFoldersEnabled && state.hasDeletedAppFolders) {
+        TextButton(
+            onClick = onRestoreAppFolders,
+            modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.RestoreFolders).testTag(APP_FOLDERS_RESTORE_TAG),
+        ) {
+            Text(stringResource(R.string.settings_app_folders_restore))
+        }
+    }
+    // Only where the phone has AICore, and only with folders on,
+    // since sorting is into those folders.
+    if (state.isAppFoldersEnabled && state.isAiSortSupported) {
+        AiSortSettingsRows(
+            isEnabled = state.isAiSortEnabled,
+            progress = state.aiSort,
+            onEnabledChanged = onAiSortEnabledChanged,
+            onResort = onResortAppsWithAi,
+        )
+    }
+    if (state.isAppFoldersEnabled) PlaySortSettingsRows(state.playSort, playSortActions)
+}
+
+/**
  * "Show work dock" settings row. Visible whenever a managed profile is
  * present on the device (`isWorkProfileConfigured`). The switch is only
  * interactable when the profile is currently unpaused — tapping or
@@ -6217,6 +7959,7 @@ private fun WorkDockSettingsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .settingsSearchTarget(SettingsSearchTarget.WorkDock)
             .combinedClickable(
                 enabled = !isWorkProfileActive,
                 onClick = { showDisabledHint() },
@@ -6263,7 +8006,7 @@ internal fun WallpaperSettingsRows(
 ) {
     val changeWallpaperDescription = stringResource(R.string.settings_change_wallpaper_button_description)
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.ShowWallpaper),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -6280,7 +8023,7 @@ internal fun WallpaperSettingsRows(
         )
     }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.Wallpaper),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -6324,30 +8067,13 @@ internal fun HomeWidgetsSettingsRows(
     onEditHomeWidgets: () -> Unit,
     isKioskMode: Boolean = false,
     onKioskModeChanged: (Boolean) -> Unit = {},
-    isKioskLock: Boolean = false,
-    onKioskLockChanged: (Boolean) -> Unit = {},
-    isKioskDimWhenIdle: Boolean = false,
-    onKioskDimWhenIdleChanged: (Boolean) -> Unit = {},
-    isKioskBlankAtNight: Boolean = false,
-    onKioskBlankAtNightChanged: (Boolean) -> Unit = {},
-    isKioskBlankWhenIdle: Boolean = false,
-    onKioskBlankWhenIdleChanged: (Boolean) -> Unit = {},
-    kioskBlankStartMinutes: Int = KIOSK_BLANK_DEFAULT_START_MINUTES,
-    kioskBlankEndMinutes: Int = KIOSK_BLANK_DEFAULT_END_MINUTES,
-    onKioskBlankWindowChanged: (startMinutes: Int, endMinutes: Int) -> Unit = { _, _ -> },
-    isKioskWakeOnLight: Boolean = false,
-    onKioskWakeOnLightChanged: (Boolean) -> Unit = {},
-    kioskLightWakeLux: Float = KIOSK_LIGHT_WAKE_DEFAULT_LUX,
-    onKioskLightWakeLuxChanged: (Float) -> Unit = {},
-    // Test seam: the light sensor's live reading. Only read while the light
-    // level row shows, so the sensor runs only then.
-    kioskLightReading: @Composable () -> KioskLightReading = { rememberKioskLightReading().value },
+    onOpenKioskSettings: () -> Unit = {},
 ) {
     val editDescription = stringResource(R.string.settings_home_widgets_edit_button_description)
     val context = LocalContext.current
     val kioskOff = stringResource(R.string.kiosk_mode_off_with_widgets)
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.HomeWidgets),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -6376,7 +8102,7 @@ internal fun HomeWidgetsSettingsRows(
     }
     if (isHomeWidgetsShown) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.EditHomeWidgets),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -6397,142 +8123,185 @@ internal fun HomeWidgetsSettingsRows(
                 Text(stringResource(R.string.settings_home_widgets_edit_button))
             }
         }
-        // Kiosk mode turns Home into a display of these widgets, so it only
-        // exists while they are on.
-        val exitHint = stringResource(R.string.kiosk_mode_hold_hint)
+    }
+    // Kiosk mode turns Home into a display of these widgets, so it works only
+    // while they are on; its row stays, saying so, so the feature can be found
+    // (maintainer, 2026-12-16). Its switches have a page of their own: they
+    // matter only to the few who use it, and there are seven.
+    SettingsNavRow(
+        title = stringResource(R.string.settings_kiosk_mode_title),
+        summary = when {
+            !isHomeWidgetsShown -> stringResource(R.string.settings_kiosk_needs_widgets)
+            isKioskMode -> stringResource(R.string.settings_state_on)
+            else -> stringResource(R.string.settings_state_off)
+        },
+        onClick = onOpenKioskSettings,
+        enabled = isHomeWidgetsShown,
+        modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.Kiosk).testTag(SETTINGS_KIOSK_ROW_TAG),
+    )
+}
+
+/**
+ * Kiosk mode's page in Settings: the switch itself and, while it is on, how
+ * the display locks, wakes and blanks.
+ */
+@Composable
+internal fun KioskSettingsRows(
+    isKioskMode: Boolean,
+    onKioskModeChanged: (Boolean) -> Unit,
+    isKioskLock: Boolean = false,
+    onKioskLockChanged: (Boolean) -> Unit = {},
+    isKioskDimWhenIdle: Boolean = false,
+    onKioskDimWhenIdleChanged: (Boolean) -> Unit = {},
+    isKioskBlankAtNight: Boolean = false,
+    onKioskBlankAtNightChanged: (Boolean) -> Unit = {},
+    isKioskBlankWhenIdle: Boolean = false,
+    onKioskBlankWhenIdleChanged: (Boolean) -> Unit = {},
+    kioskBlankStartMinutes: Int = KIOSK_BLANK_DEFAULT_START_MINUTES,
+    kioskBlankEndMinutes: Int = KIOSK_BLANK_DEFAULT_END_MINUTES,
+    onKioskBlankWindowChanged: (startMinutes: Int, endMinutes: Int) -> Unit = { _, _ -> },
+    isKioskWakeOnLight: Boolean = false,
+    onKioskWakeOnLightChanged: (Boolean) -> Unit = {},
+    kioskLightWakeLux: Float = KIOSK_LIGHT_WAKE_DEFAULT_LUX,
+    onKioskLightWakeLuxChanged: (Float) -> Unit = {},
+    // Test seam: the light sensor's live reading. Only read while the light
+    // level row shows, so the sensor runs only then.
+    kioskLightReading: @Composable () -> KioskLightReading = { rememberKioskLightReading().value },
+) {
+    val context = LocalContext.current
+    val exitHint = stringResource(R.string.kiosk_mode_hold_hint)
+    Row(
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskMode),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.settings_kiosk_mode_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        Switch(
+            checked = isKioskMode,
+            onCheckedChange = { enabled ->
+                onKioskModeChanged(enabled)
+                // The display has no visible way out, so say once how to
+                // leave it before it takes over.
+                if (enabled) Toast.makeText(context, exitHint, Toast.LENGTH_LONG).show()
+            },
+            modifier = Modifier.testTag(KIOSK_MODE_SWITCH_TAG),
+        )
+    }
+    if (isKioskMode) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskLock),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    stringResource(R.string.settings_kiosk_mode_title),
+                    stringResource(R.string.settings_kiosk_lock_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            // Turning it on asks for the device admin grant first
+            // (MainActivity); the switch flips only once that is held.
+            Switch(
+                checked = isKioskLock,
+                onCheckedChange = onKioskLockChanged,
+                modifier = Modifier.testTag(KIOSK_LOCK_SWITCH_TAG),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskWakeOnCamera),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_kiosk_dim_when_idle_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            // Turning it on asks for the camera first (MainActivity); the
+            // switch flips only once that is granted.
+            Switch(
+                checked = isKioskDimWhenIdle,
+                onCheckedChange = onKioskDimWhenIdleChanged,
+                modifier = Modifier.testTag(KIOSK_DIM_WHEN_IDLE_SWITCH_TAG),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskWakeOnLight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_kiosk_wake_on_light_title),
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
             Switch(
-                checked = isKioskMode,
-                onCheckedChange = { enabled ->
-                    onKioskModeChanged(enabled)
-                    // The display has no visible way out, so say once how to
-                    // leave it before it takes over.
-                    if (enabled) Toast.makeText(context, exitHint, Toast.LENGTH_LONG).show()
-                },
-                modifier = Modifier.testTag(KIOSK_MODE_SWITCH_TAG),
+                checked = isKioskWakeOnLight,
+                onCheckedChange = onKioskWakeOnLightChanged,
+                modifier = Modifier.testTag(KIOSK_WAKE_ON_LIGHT_SWITCH_TAG),
             )
         }
-        if (isKioskMode) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_kiosk_lock_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                // Turning it on asks for the device admin grant first
-                // (MainActivity); the switch flips only once that is held.
-                Switch(
-                    checked = isKioskLock,
-                    onCheckedChange = onKioskLockChanged,
-                    modifier = Modifier.testTag(KIOSK_LOCK_SWITCH_TAG),
+        if (isKioskWakeOnLight) {
+            KioskLightLevelRows(
+                lux = kioskLightWakeLux,
+                onLuxChanged = onKioskLightWakeLuxChanged,
+                reading = kioskLightReading(),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskBlankWhenIdle),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_kiosk_blank_when_idle_title),
+                    style = MaterialTheme.typography.titleMedium,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_kiosk_dim_when_idle_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                // Turning it on asks for the camera first (MainActivity); the
-                // switch flips only once that is granted.
-                Switch(
-                    checked = isKioskDimWhenIdle,
-                    onCheckedChange = onKioskDimWhenIdleChanged,
-                    modifier = Modifier.testTag(KIOSK_DIM_WHEN_IDLE_SWITCH_TAG),
+            Switch(
+                checked = isKioskBlankWhenIdle,
+                onCheckedChange = onKioskBlankWhenIdleChanged,
+                modifier = Modifier.testTag(KIOSK_BLANK_WHEN_IDLE_SWITCH_TAG),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskBlankAtNight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_kiosk_blank_at_night_title),
+                    style = MaterialTheme.typography.titleMedium,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_kiosk_wake_on_light_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                Switch(
-                    checked = isKioskWakeOnLight,
-                    onCheckedChange = onKioskWakeOnLightChanged,
-                    modifier = Modifier.testTag(KIOSK_WAKE_ON_LIGHT_SWITCH_TAG),
-                )
-            }
-            if (isKioskWakeOnLight) {
-                KioskLightLevelRows(
-                    lux = kioskLightWakeLux,
-                    onLuxChanged = onKioskLightWakeLuxChanged,
-                    reading = kioskLightReading(),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_kiosk_blank_when_idle_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                Switch(
-                    checked = isKioskBlankWhenIdle,
-                    onCheckedChange = onKioskBlankWhenIdleChanged,
-                    modifier = Modifier.testTag(KIOSK_BLANK_WHEN_IDLE_SWITCH_TAG),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.settings_kiosk_blank_at_night_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                Switch(
-                    checked = isKioskBlankAtNight,
-                    onCheckedChange = onKioskBlankAtNightChanged,
-                    modifier = Modifier.testTag(KIOSK_BLANK_AT_NIGHT_SWITCH_TAG),
-                )
-            }
-            if (isKioskBlankAtNight) {
-                KioskBlankTimeRow(
-                    label = stringResource(R.string.settings_kiosk_blank_from),
-                    minutes = kioskBlankStartMinutes,
-                    onMinutesChanged = { onKioskBlankWindowChanged(it, kioskBlankEndMinutes) },
-                    modifier = Modifier.testTag(KIOSK_BLANK_START_TAG),
-                )
-                KioskBlankTimeRow(
-                    label = stringResource(R.string.settings_kiosk_blank_until),
-                    minutes = kioskBlankEndMinutes,
-                    onMinutesChanged = { onKioskBlankWindowChanged(kioskBlankStartMinutes, it) },
-                    modifier = Modifier.testTag(KIOSK_BLANK_END_TAG),
-                )
-            }
+            Switch(
+                checked = isKioskBlankAtNight,
+                onCheckedChange = onKioskBlankAtNightChanged,
+                modifier = Modifier.testTag(KIOSK_BLANK_AT_NIGHT_SWITCH_TAG),
+            )
+        }
+        if (isKioskBlankAtNight) {
+            KioskBlankTimeRow(
+                label = stringResource(R.string.settings_kiosk_blank_from),
+                minutes = kioskBlankStartMinutes,
+                onMinutesChanged = { onKioskBlankWindowChanged(it, kioskBlankEndMinutes) },
+                modifier = Modifier.testTag(KIOSK_BLANK_START_TAG),
+            )
+            KioskBlankTimeRow(
+                label = stringResource(R.string.settings_kiosk_blank_until),
+                minutes = kioskBlankEndMinutes,
+                onMinutesChanged = { onKioskBlankWindowChanged(kioskBlankStartMinutes, it) },
+                modifier = Modifier.testTag(KIOSK_BLANK_END_TAG),
+            )
         }
     }
 }
@@ -6553,7 +8322,7 @@ private fun KioskLightLevelRows(
     var position by remember(lux) { mutableFloatStateOf(kioskLightWakeSliderPosition(lux)) }
     val levelText = stringResource(R.string.settings_kiosk_light_level_value, kioskLightWakeLuxAt(position).roundToInt())
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KioskLightLevel),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -6656,10 +8425,23 @@ internal fun SettingsScreen(
     onDockEnabledChanged: (Boolean) -> Unit,
     onAppListLayoutChanged: (AppListLayout) -> Unit,
     onDockLayoutChanged: (DockLayout) -> Unit = {},
+    onDockPlacementChanged: (DockPlacement) -> Unit = {},
+    onLandscapeDockPositionChanged: (LandscapeDockPosition) -> Unit = {},
     onDockVisibleIconCountChanged: (Int) -> Unit,
     onWorkDockEnabledChanged: (Boolean) -> Unit = {},
     onAppListSortOrderChanged: (AppListSortOrder) -> Unit,
+    onLetterStripEnabledChanged: (Boolean) -> Unit = {},
+    onAppFoldersEnabledChanged: (Boolean) -> Unit = {},
+    onAiSortEnabledChanged: (Boolean) -> Unit = {},
+    onResortAppsWithAi: () -> Unit = {},
+    playSortActions: PlaySortActions = PlaySortActions(),
+    onRestoreAppFolders: () -> Unit = {},
+    onNewAppFolder: (String, FolderIcon) -> Unit = { _, _ -> },
+    onEditAppFolder: (AppFolderDef, String, FolderIcon) -> Unit = { _, _, _ -> },
+    onDeleteAppFolder: (AppFolderDef) -> Unit = {},
+    onMergeAppFolder: (AppFolderDef, AppFolderDef) -> Unit = { _, _ -> },
     onKeyboardAutoShownChanged: (Boolean) -> Unit = {},
+    onSearchBarPositionChanged: (SearchBarPosition) -> Unit = {},
     onWallpaperShownChanged: (Boolean) -> Unit = {},
     onChangeWallpaper: () -> Unit = {},
     onHomeWidgetsShownChanged: (Boolean) -> Unit = {},
@@ -6672,6 +8454,9 @@ internal fun SettingsScreen(
     // switch) only flips on once the permission is granted.
     onContactSearchEnabledChanged: (Boolean) -> Unit = {},
     onCalendarSearchEnabledChanged: (Boolean) -> Unit = {},
+    // "Open apps with Tellyport": enabling requests
+    // Tellyport's permission first, like the two above.
+    onTellyportEnabledChanged: (Boolean) -> Unit = {},
     onKioskDimWhenIdleChanged: (Boolean) -> Unit = {},
     onKioskBlankAtNightChanged: (Boolean) -> Unit = {},
     onKioskBlankWhenIdleChanged: (Boolean) -> Unit = {},
@@ -6691,6 +8476,8 @@ internal fun SettingsScreen(
     showCrashBanner: Boolean = false,
     onShareCrash: () -> Unit = {},
     onDismissCrash: () -> Unit = {},
+    onDismissTellyportCard: () -> Unit = {},
+    settingsPlace: SettingsPlace = remember { SettingsPlace() },
 ) {
     // Settings → About → Licenses replaces this page rather than stacking over
     // it: the attribution list is a long scroll of its own, and Settings is
@@ -6699,10 +8486,6 @@ internal fun SettingsScreen(
     // than remembered so a rotation partway down the list doesn't drop the user
     // back into Settings.
     var licensesVisible by rememberSaveable { mutableStateOf(false) }
-    if (licensesVisible) {
-        LicensesScreen(innerPadding = innerPadding, onBack = { licensesVisible = false })
-        return
-    }
     val configuration = LocalConfiguration.current
     // Derive the slider's range, value, and the preview's icon size from the
     // short screen edge and the persisted target icon size, so Settings shows
@@ -6720,8 +8503,8 @@ internal fun SettingsScreen(
     // With "Show wallpaper" on, Settings adopts Home's backdrop model wholesale:
     // the page background is simply transparent, so the composited
     // `FLAG_SHOW_WALLPAPER` wallpaper shows through everywhere the opaque cards
-    // and buttons don't cover — the page margins, the gaps between cards, and
-    // the preview's wallpaper slot. This is the exact absence-of-drawing reveal
+    // and buttons don't cover — the page margins and the gaps between cards.
+    // This is the exact absence-of-drawing reveal
     // Home's slot uses (the wallpaper can only be revealed, never drawn: its
     // bitmap is off-limits on API 34+), and it is the only mechanism verified
     // working on-device. Two scoped-cutout variants were tried and both left
@@ -6748,7 +8531,11 @@ internal fun SettingsScreen(
     // page's bare texts and the bars would keep the old wallpaper's contrast
     // until Settings was closed.
     val wallpaperColorsGeneration = rememberWallpaperColorsGeneration(state.isWallpaperShown)
-    LaunchedEffect(state.isWallpaperShown, wallpaperColorsGeneration) {
+    // The bars are the page on top's: keyed on it too, so Settings sets them
+    // again when it comes back on top.
+    val settingsOnTop = LocalPageOnTop.current
+    LaunchedEffect(state.isWallpaperShown, wallpaperColorsGeneration, settingsOnTop) {
+        if (!settingsOnTop) return@LaunchedEffect
         if (!state.isWallpaperShown) {
             wallpaperDarkText = null
             return@LaunchedEffect
@@ -6757,7 +8544,7 @@ internal fun SettingsScreen(
         // to its theme-derived color: on a refresh, holding the old value
         // would draw this wallpaper's bare text in the *previous* wallpaper's
         // contrast, which can be exactly inverted.
-        val darkIcons = withContext(Dispatchers.IO) { wallpaperSupportsDarkText(context) }
+        val darkIcons = withContext(LauncherDispatchers.io) { wallpaperSupportsDarkText(context) }
         wallpaperDarkText = darkIcons
         // The bars fall back to the page surface's own luminance for the same
         // reason, rather than being left on the old wallpaper's value.
@@ -6791,90 +8578,248 @@ internal fun SettingsScreen(
     // that to the one flip the chevrons actually care about — and the lambdas
     // keep even that read inside the two icons rather than in the scope holding
     // the whole page.
-    val settingsScrollState = rememberScrollState()
+    val pageBackground = if (state.isWallpaperShown) Color.Transparent else settingsBackgroundColor
+    // Folders and kiosk mode open as pages of their own, in place of this one,
+    // like Licenses. Saved so a rotation keeps the page.
+    // Held above the page switch, so Back from a page returns to the row that
+    // opened it rather than to the top.
+    // A "Show wallpaper" toggle restarts the activity; the new one starts where
+    // the old one was, once, rather than at the top (maintainer, 2026-12-16).
+    val restoring = remember { settingsPlace.consumeRestore() }
+    val settingsScrollState = rememberScrollState(restoring?.scroll ?: 0)
+    LaunchedEffect(settingsScrollState) {
+        snapshotFlow { settingsScrollState.value }.collect { settingsPlace.scroll = it }
+    }
+    var subPage by rememberSaveable { mutableStateOf<SettingsSubPage?>(null) }
+    // Settings search: the field under the title, and the row a result asked
+    // for, which the page scrolls to and flashes.
+    var searchQuery by rememberSaveable { mutableStateOf(restoring?.query ?: "") }
+    LaunchedEffect(searchQuery) { settingsPlace.query = searchQuery }
+    val searchFocus = remember { SettingsSearchFocus() }
+    var aboutVisible by remember { mutableStateOf(false) }
+    val startBugReport = rememberBugReportTrigger()
+    if (aboutVisible) {
+        AboutDialog(onDismiss = { aboutVisible = false }, onOpenLicenses = { licensesVisible = true })
+    }
+    // Each page opens over Settings and closes back to it with the short slide
+    // and fade, a back swipe drawing the close as it moves.
+    val settingsPage = when {
+        licensesVisible -> SettingsPage.Licenses
+        subPage == SettingsSubPage.Folders -> SettingsPage.Folders
+        subPage == SettingsSubPage.Kiosk -> SettingsPage.Kiosk
+        else -> SettingsPage.Main
+    }
+    PageHost(
+        page = settingsPage,
+        depth = { if (it == SettingsPage.Main) 0 else 1 },
+        backTo = if (settingsPage == SettingsPage.Main) null else SettingsPage.Main,
+        onBack = {
+            licensesVisible = false
+            subPage = null
+        },
+        contentKey = { it.name },
+    ) { shown ->
+    when (shown) {
+        SettingsPage.Licenses -> LicensesScreen(innerPadding = innerPadding, onBack = { licensesVisible = false })
+        SettingsPage.Folders -> {
+            CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
+            SettingsSubPageScaffold(
+                title = stringResource(R.string.settings_folders_title),
+                innerPadding = innerPadding,
+                background = pageBackground,
+                titleColor = bareTextColor,
+                onBack = { subPage = null },
+                modifier = Modifier.testTag(SETTINGS_FOLDERS_SCREEN_TAG),
+            ) {
+                SectionCard {
+                    FoldersSettingsRows(
+                        state = state,
+                        onAppFoldersEnabledChanged = onAppFoldersEnabledChanged,
+                        onAiSortEnabledChanged = onAiSortEnabledChanged,
+                        onResortAppsWithAi = onResortAppsWithAi,
+                        playSortActions = playSortActions,
+                        onRestoreAppFolders = onRestoreAppFolders,
+                        onNewAppFolder = onNewAppFolder,
+                        onEditAppFolder = onEditAppFolder,
+                        onDeleteAppFolder = onDeleteAppFolder,
+                        onMergeAppFolder = onMergeAppFolder,
+                    )
+                }
+                }
+            }
+        }
+        SettingsPage.Kiosk -> {
+            CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
+            SettingsSubPageScaffold(
+                title = stringResource(R.string.settings_kiosk_mode_title),
+                innerPadding = innerPadding,
+                background = pageBackground,
+                titleColor = bareTextColor,
+                onBack = { subPage = null },
+                modifier = Modifier.testTag(SETTINGS_KIOSK_SCREEN_TAG),
+            ) {
+                SectionCard {
+                    KioskSettingsRows(
+                        isKioskMode = state.isKioskMode,
+                        onKioskModeChanged = onKioskModeChanged,
+                        isKioskLock = state.isKioskLock,
+                        onKioskLockChanged = onKioskLockChanged,
+                        isKioskDimWhenIdle = state.isKioskDimWhenIdle,
+                        onKioskDimWhenIdleChanged = onKioskDimWhenIdleChanged,
+                        isKioskBlankAtNight = state.isKioskBlankAtNight,
+                        onKioskBlankAtNightChanged = onKioskBlankAtNightChanged,
+                        isKioskBlankWhenIdle = state.isKioskBlankWhenIdle,
+                        onKioskBlankWhenIdleChanged = onKioskBlankWhenIdleChanged,
+                        kioskBlankStartMinutes = state.kioskBlankStartMinutes,
+                        kioskBlankEndMinutes = state.kioskBlankEndMinutes,
+                        onKioskBlankWindowChanged = onKioskBlankWindowChanged,
+                        isKioskWakeOnLight = state.isKioskWakeOnLight,
+                        onKioskWakeOnLightChanged = onKioskWakeOnLightChanged,
+                        kioskLightWakeLux = state.kioskLightWakeLux,
+                        onKioskLightWakeLuxChanged = onKioskLightWakeLuxChanged,
+                    )
+                }
+                }
+            }
+        }
+        SettingsPage.Main -> {
+    // Settings is a long page on every device, and its last visible row used to
+    // sit flush against the bottom edge with nothing to say more followed. Same
+    // top/bottom chevrons the apps list, the open dock folder, and the recents
+    // row use: shown only while there is more to scroll to in that direction,
+    // and a tap pages by one viewport.
+    //
+    // derivedStateOf: `ScrollState`'s two properties are plain comparisons
+    // against `value`, so reading either subscribes to the scroll offset itself
+    // and invalidates on every frame of a drag or fling. Deriving them collapses
+    // that to the one flip the chevrons actually care about — and the lambdas
+    // keep even that read inside the two icons rather than in the scope holding
+    // the whole page.
     val canScrollUp = remember(settingsScrollState) {
         derivedStateOf { settingsScrollState.canScrollBackward }
     }
     val canScrollDown = remember(settingsScrollState) {
         derivedStateOf { settingsScrollState.canScrollForward }
     }
-    AppListOverflowChevronBox(
-        canScrollUp = { canScrollUp.value },
-        canScrollDown = { canScrollDown.value },
-        // No fresh-load gate here: unlike the apps list, Settings' content is
-        // present from the first composition, so the chevrons are correct as
-        // soon as the page measures.
-        chevronsReady = true,
-        topChevronContentDescription = stringResource(R.string.scroll_up_for_more_hint),
-        bottomChevronContentDescription = stringResource(R.string.scroll_down_for_more_hint),
-        // Indicators, not controls. The apps list can page on tap because its
-        // band sits outside the list, on page background; Settings has no such
-        // band — see `chevronEdgeOffset` below — so a tap target here would
-        // overlay the page's own content and swallow presses meant for it,
-        // including the full-width buttons whose center is exactly where the
-        // chevron sits. Signalling that the page scrolls is the job; paging is
-        // the apps list's bonus, not this one's.
-        onScrollPageUp = null,
-        onScrollPageDown = null,
-        topChevronTestTag = SETTINGS_SCROLL_TOP_CHEVRON_TAG,
-        bottomChevronTestTag = SETTINGS_SCROLL_BOTTOM_CHEVRON_TAG,
+    // Where each section's header sits in the scrolling column, for the
+    // quick-nav chips: a tap scrolls there, and scrolling selects the chip of
+    // the section on screen.
+    val sectionOffsets = remember { mutableStateMapOf<SettingsSection, Int>() }
+    val density = LocalDensity.current
+    val sectionSlackPx = with(density) { 16.dp.roundToPx() }
+    // The section a chip tap asked for, held until the user scrolls by hand:
+    // near the bottom of the page a short section can't scroll up to the top,
+    // so the position alone would select the one below it.
+    var jumpTarget by remember { mutableStateOf<SettingsSection?>(null) }
+    var jumping by remember { mutableStateOf(false) }
+    LaunchedEffect(settingsScrollState) {
+        snapshotFlow { settingsScrollState.isScrollInProgress }
+            .collect { inProgress -> if (inProgress && !jumping) jumpTarget = null }
+    }
+    val scrolledSection by remember(settingsScrollState) {
+        derivedStateOf {
+            currentSettingsSection(
+                headerOffsets = sectionOffsets,
+                scrollPosition = settingsScrollState.value,
+                slackPx = sectionSlackPx,
+                maxScroll = settingsScrollState.maxValue,
+            )
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val sectionHeaderColor = if (state.isWallpaperShown) bareTextColor else MaterialTheme.colorScheme.primary
+    fun recordSectionOffset(section: SettingsSection) = Modifier.onPlaced { coordinates ->
+        sectionOffsets[section] = coordinates.positionInParent().y.roundToInt()
+    }
+    val searchEntries = rememberSettingsSearchEntries()
+    val isSearching = searchQuery.isNotBlank()
+    val buildSourceInfo = rememberBuildSourceInfo()
+    val searchResults = remember(searchEntries, searchQuery, state) {
+        searchSettings(searchEntries.filter { it.target.isVisible(state) }, searchQuery)
+    }
+    val focusManager = LocalFocusManager.current
+    fun openSearchResult(target: SettingsSearchTarget) {
+        searchQuery = ""
+        focusManager.clearFocus()
+        when (target) {
+            SettingsSearchTarget.About -> aboutVisible = true
+            SettingsSearchTarget.AppInfo -> onOpenLauncherAppInfo()
+            SettingsSearchTarget.ReportBug -> startBugReport()
+            else -> {
+                subPage = target.page
+                searchFocus.focus(target)
+            }
+        }
+    }
+    CompositionLocalProvider(LocalSettingsSearchFocus provides searchFocus) {
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                if (state.isWallpaperShown) Color.Transparent else settingsBackgroundColor,
-            )
+            .background(pageBackground)
             .padding(innerPadding),
-        // Chevrons inside the viewport's edges rather than hanging outside them.
-        // The apps list can overhang because its band is page background around
-        // a card; Settings scrolls to the window edge, where the only thing
-        // beyond is the system bars — which eat the tap and clip the icon away
-        // wherever the inset is shorter than the overhang. Reserving a band by
-        // padding the page instead would cost 36dp of a page that is already
-        // long enough to need this affordance in the first place, so the icons
-        // ride just inside the edge. They overlap the page's own content there,
-        // which is safe on this page and not in the apps list: a Settings row
-        // puts its control on the right and nothing in the horizontal center,
-        // where the chevron sits, whereas every apps-list row is a launch
-        // target across its full width.
-        chevronEdgeOffset = 0.dp,
     ) {
+        // The title and the chips stay put while the page scrolls under them,
+        // so the chips are always there to jump with.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_title),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(SETTINGS_TITLE_TAG),
+                style = MaterialTheme.typography.headlineSmall,
+                color = bareTextColor,
+            )
+            SettingsOverflowMenu(
+                onOpenLauncherAppInfo = onOpenLauncherAppInfo,
+                onOpenAbout = { aboutVisible = true },
+                onReportBug = startBugReport,
+                iconTint = bareTextColor,
+            )
+            Button(
+                onClick = onCloseSettings,
+                modifier = Modifier.testTag(SETTINGS_DONE_BUTTON_TAG),
+            ) {
+                Text(stringResource(R.string.settings_done_button))
+            }
+        }
+        // What needs the user's attention sits above the search box, pinned
+        // rather than scrolled with the sections, so it's the first thing on
+        // the page (maintainer, 2026-12-16). It takes at most half the height
+        // left under the title, and always leaves room for the search field
+        // and a few results (the keyboard may have taken the rest), scrolling
+        // on its own if there is ever more.
+        val hasBanners = showCrashBanner || state.isTelemetryConsentPending ||
+            !state.isDefaultLauncher || settingsHasBuildBanner(state.playUpdate, buildSourceInfo) ||
+            isTellyportCardVisible(state)
+        if (hasBanners) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(settingsScrollState)
-                // Asymmetric top (8) vs bottom (16): the header row below leads with
-                // a Material Button whose own content padding already adds optical
-                // top space, so a full 16dp here would sit the header too low; the
-                // bottom keeps the standard 16dp before the scroll ends.
-                .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp)
-                .testTag(SETTINGS_SCREEN_TAG),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(SETTINGS_TITLE_TAG),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = bareTextColor,
-                )
-                SettingsOverflowMenu(
-                    onOpenLauncherAppInfo = onOpenLauncherAppInfo,
-                    onOpenLicenses = { licensesVisible = true },
-                    iconTint = bareTextColor,
-                )
-                Button(
-                    onClick = onCloseSettings,
-                    modifier = Modifier.testTag(SETTINGS_DONE_BUTTON_TAG),
-                ) {
-                    Text(stringResource(R.string.settings_done_button))
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(
+                        if (constraints.hasBoundedHeight) {
+                            constraints.copy(
+                                maxHeight = settingsAlertsMaxHeight(
+                                    constraints.maxHeight,
+                                    SETTINGS_BELOW_ALERTS_RESERVE_DP.dp.roundToPx(),
+                                ),
+                            )
+                        } else {
+                            constraints
+                        },
+                    )
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                 }
-            }
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp)
+                .testTag(SETTINGS_BANNERS_TAG),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (showCrashBanner) {
                 CrashBannerCard(
                     onShare = onShareCrash,
@@ -6897,298 +8842,530 @@ internal fun SettingsScreen(
             SettingsBuildBannerSlot(
                 playUpdate = state.playUpdate,
                 playUpdateRestartFailed = state.playUpdateRestartFailed,
-                buildSourceInfo = rememberBuildSourceInfo(),
+                buildSourceInfo = buildSourceInfo,
                 onOpenPlayUpdate = onOpenPlayUpdate,
                 onCompletePlayUpdate = onCompletePlayUpdate,
                 onDismissPlayUpdate = onDismissPlayUpdate,
             )
-            Button(
-                onClick = onRequestDefaultLauncher,
-                enabled = !state.isDefaultLauncher,
-                // Material's default disabled colors are translucent (12% fill /
-                // 38% text over the page surface), which reads fine on an opaque
-                // page but all but vanishes over the wallpaper backdrop. Give the
-                // disabled "Already default launcher" state an opaque surface so
-                // it stays readable on any wallpaper — consistent with the opaque
-                // cards around it, and unchanged in meaning (still visibly muted
-                // next to the filled enabled buttons).
-                colors = ButtonDefaults.buttonColors(
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(DEFAULT_LAUNCHER_BUTTON_TAG),
-            ) {
-                Text(
-                    stringResource(
-                        if (state.isDefaultLauncher) R.string.settings_already_default_launcher_button
-                        else R.string.settings_default_launcher_button,
-                    ),
+            // An offer, not a problem: below everything that needs an answer.
+            if (isTellyportCardVisible(state)) {
+                TellyportCard(
+                    onTurnOn = { onTellyportEnabledChanged(true) },
+                    onDismiss = onDismissTellyportCard,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            SectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+            // The one thing on the page a new user should do first. Gone
+            // once done.
+            if (!state.isDefaultLauncher) {
+                Button(
+                    onClick = onRequestDefaultLauncher,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .settingsSearchTarget(SettingsSearchTarget.DefaultLauncher)
+                        .testTag(DEFAULT_LAUNCHER_BUTTON_TAG),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.settings_app_list_layout_title), style = MaterialTheme.typography.titleMedium)
-                    }
-                    AppListLayoutDropdown(
-                        selected = state.appListLayout,
-                        onLayoutChanged = onAppListLayoutChanged,
-                    )
+                    Text(stringResource(R.string.settings_default_launcher_button))
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_app_list_sort_title),
-                            style = MaterialTheme.typography.titleMedium,
+            }
+        }
+        }
+        // Always there, so any setting is a few letters away, wherever the
+        // page is scrolled.
+        LauncherFilterField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = stringResource(R.string.settings_search_hint),
+            modifier = Modifier
+                .padding(start = 16.dp, top = 8.dp, end = 16.dp)
+                // Opaque, so it reads over the wallpaper like the cards below.
+                .background(MaterialTheme.colorScheme.surface, OutlinedTextFieldDefaults.shape)
+                .testTag(SETTINGS_SEARCH_FIELD_TAG),
+            trailingIcon = if (searchQuery.isEmpty()) null else {
+                {
+                    IconButton(
+                        onClick = { searchQuery = "" },
+                        modifier = Modifier.testTag(SETTINGS_SEARCH_CLEAR_TAG),
+                    ) {
+                        Icon(
+                            LauncherIcons.Clear,
+                            contentDescription = stringResource(R.string.settings_search_clear_description),
                         )
                     }
-                    AppListSortOrderDropdown(
-                        selected = state.appListSortOrder,
-                        onSortOrderChanged = onAppListSortOrderChanged,
-                    )
                 }
-                Text(
-                    text = stringResource(R.string.settings_dock_icon_count_label, dockIconCount),
-                    style = MaterialTheme.typography.titleMedium,
+            },
+            keyboardActions = KeyboardActions(onSearch = {
+                searchResults.firstOrNull()?.let { openSearchResult(it.target) }
+            }),
+        )
+        if (isSearching) {
+            SettingsSearchResults(
+                query = searchQuery,
+                results = searchResults,
+                valueOf = { target -> settingsSearchValue(target, state, dockIconCount) },
+                onResultClick = ::openSearchResult,
+                noMatchColor = bareTextColor,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+        SettingsQuickNav(
+            selected = jumpTarget ?: scrolledSection,
+            progress = {
+                settingsSectionProgress(
+                    headerOffsets = sectionOffsets,
+                    scrollPosition = settingsScrollState.value,
+                    slackPx = sectionSlackPx,
+                    maxScroll = settingsScrollState.maxValue,
                 )
-                Slider(
-                    value = dockIconCount.toFloat(),
-                    onValueChange = { value -> onDockVisibleIconCountChanged(value.roundToInt()) },
-                    valueRange = slotCountRange.first.toFloat()..slotCountRange.last.toFloat(),
-                    steps = (slotCountRange.last - slotCountRange.first - 1).coerceAtLeast(0),
-                    modifier = Modifier.testTag(DOCK_ICON_COUNT_SLIDER_TAG),
-                )
-                Text(
-                    text = stringResource(R.string.settings_dock_icon_size_value, dockIconSizeDp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_dock_layout_title),
-                            style = MaterialTheme.typography.titleMedium,
+            },
+            onSectionClick = { section ->
+                jumpTarget = section
+                val offset = sectionOffsets[section] ?: return@SettingsQuickNav
+                scope.launch {
+                    jumping = true
+                    try {
+                        settingsScrollState.animateScrollTo(offset)
+                    } finally {
+                        jumping = false
+                    }
+                }
+            },
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        AppListOverflowChevronBox(
+            canScrollUp = { canScrollUp.value },
+            canScrollDown = { canScrollDown.value },
+            // No fresh-load gate here: unlike the apps list, Settings' content is
+            // present from the first composition, so the chevrons are correct as
+            // soon as the page measures.
+            chevronsReady = true,
+            topChevronContentDescription = stringResource(R.string.scroll_up_for_more_hint),
+            bottomChevronContentDescription = stringResource(R.string.scroll_down_for_more_hint),
+            // Indicators, not controls. The apps list can page on tap because its
+            // band sits outside the list, on page background; Settings has no such
+            // band — see `chevronEdgeOffset` below — so a tap target here would
+            // overlay the page's own content and swallow presses meant for it,
+            // including the full-width buttons whose center is exactly where the
+            // chevron sits. Signalling that the page scrolls is the job; paging is
+            // the apps list's bonus, not this one's.
+            onScrollPageUp = null,
+            onScrollPageDown = null,
+            topChevronTestTag = SETTINGS_SCROLL_TOP_CHEVRON_TAG,
+            bottomChevronTestTag = SETTINGS_SCROLL_BOTTOM_CHEVRON_TAG,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            // Chevrons inside the viewport's edges rather than hanging outside them.
+            // The apps list can overhang because its band is page background around
+            // a card; Settings scrolls to the window edge, where the only thing
+            // beyond is the system bars — which eat the tap and clip the icon away
+            // wherever the inset is shorter than the overhang. Reserving a band by
+            // padding the page instead would cost 36dp of a page that is already
+            // long enough to need this affordance in the first place, so the icons
+            // ride just inside the edge. They overlap the page's own content there,
+            // which is safe on this page and not in the apps list: a Settings row
+            // puts its control on the right and nothing in the horizontal center,
+            // where the chevron sits, whereas every apps-list row is a launch
+            // target across its full width.
+            chevronEdgeOffset = 0.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .settingsSearchVerticalScroll(settingsScrollState)
+                    .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp)
+                    .testTag(SETTINGS_SCREEN_TAG),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                SettingsSectionHeader(SettingsSection.AppList, sectionHeaderColor, recordSectionOffset(SettingsSection.AppList))
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.AppListStyle),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_app_list_layout_title), style = MaterialTheme.typography.titleMedium)
+                        }
+                        AppListLayoutDropdown(
+                            selected = state.appListLayout,
+                            onLayoutChanged = onAppListLayoutChanged,
                         )
                     }
-                    DockLayoutDropdown(
-                        selected = state.dockLayout,
-                        onLayoutChanged = onDockLayoutChanged,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.settings_dock_enabled_title), style = MaterialTheme.typography.titleMedium)
-                    }
-                    Switch(
-                        checked = state.isDockEnabled,
-                        onCheckedChange = onDockEnabledChanged,
-                        modifier = Modifier.testTag(DOCK_ENABLED_SWITCH_TAG),
-                    )
-                }
-                if (state.isWorkProfileConfigured) {
-                    WorkDockSettingsRow(
-                        isWorkDockEnabled = state.isWorkDockEnabled,
-                        isWorkProfileActive = state.isWorkProfileActive,
-                        onWorkDockEnabledChanged = onWorkDockEnabledChanged,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_keyboard_auto_show_title),
-                            style = MaterialTheme.typography.titleMedium,
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.SortApps),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_app_list_sort_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        AppListSortOrderDropdown(
+                            selected = state.appListSortOrder,
+                            onSortOrderChanged = onAppListSortOrderChanged,
                         )
                     }
-                    Switch(
-                        checked = state.isKeyboardAutoShown,
-                        onCheckedChange = onKeyboardAutoShownChanged,
-                        modifier = Modifier.testTag(KEYBOARD_AUTO_SHOW_SWITCH_TAG),
-                    )
-                }
-                WallpaperSettingsRows(
-                    isWallpaperShown = state.isWallpaperShown,
-                    onWallpaperShownChanged = onWallpaperShownChanged,
-                    onChangeWallpaper = onChangeWallpaper,
-                )
-                HomeWidgetsSettingsRows(
-                    isHomeWidgetsShown = state.isHomeWidgetsShown,
-                    onHomeWidgetsShownChanged = onHomeWidgetsShownChanged,
-                    onEditHomeWidgets = onEditHomeWidgets,
-                    isKioskMode = state.isKioskMode,
-                    onKioskModeChanged = onKioskModeChanged,
-                    isKioskLock = state.isKioskLock,
-                    onKioskLockChanged = onKioskLockChanged,
-                    isKioskDimWhenIdle = state.isKioskDimWhenIdle,
-                    onKioskDimWhenIdleChanged = onKioskDimWhenIdleChanged,
-                    isKioskBlankAtNight = state.isKioskBlankAtNight,
-                    onKioskBlankAtNightChanged = onKioskBlankAtNightChanged,
-                    isKioskBlankWhenIdle = state.isKioskBlankWhenIdle,
-                    onKioskBlankWhenIdleChanged = onKioskBlankWhenIdleChanged,
-                    kioskBlankStartMinutes = state.kioskBlankStartMinutes,
-                    kioskBlankEndMinutes = state.kioskBlankEndMinutes,
-                    onKioskBlankWindowChanged = onKioskBlankWindowChanged,
-                    isKioskWakeOnLight = state.isKioskWakeOnLight,
-                    onKioskWakeOnLightChanged = onKioskWakeOnLightChanged,
-                    kioskLightWakeLux = state.kioskLightWakeLux,
-                    onKioskLightWakeLuxChanged = onKioskLightWakeLuxChanged,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_show_agenda_title),
-                            style = MaterialTheme.typography.titleMedium,
+                    // Beside "Sort apps by" because the strip only shows under a
+                    // name sort; the switch stays live under a usage sort (so it can
+                    // be set first), with a line saying when it applies.
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.LetterStrip),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_letter_strip_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            if (!state.appListSortOrder.isAlphabetical) {
+                                Text(
+                                    stringResource(R.string.settings_letter_strip_needs_name_sort),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = state.isLetterStripEnabled,
+                            onCheckedChange = onLetterStripEnabledChanged,
+                            modifier = Modifier.testTag(LETTER_STRIP_SWITCH_TAG),
                         )
                     }
-                    Switch(
-                        checked = state.isAgendaEnabled,
-                        onCheckedChange = onAgendaEnabledChanged,
-                        modifier = Modifier.testTag(SHOW_AGENDA_SWITCH_TAG),
+                    // Folders, their editing and both ways of sorting apps into them
+                    // have a page of their own: half a dozen rows that matter only
+                    // with folders on.
+                    SettingsNavRow(
+                        title = stringResource(R.string.settings_folders_title),
+                        summary = stringResource(
+                            if (state.isAppFoldersEnabled) R.string.settings_state_on else R.string.settings_state_off,
+                        ),
+                        onClick = { subPage = SettingsSubPage.Folders },
+                        modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.Folders).testTag(SETTINGS_FOLDERS_ROW_TAG),
                     )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_search_contacts_title),
-                            style = MaterialTheme.typography.titleMedium,
+                    SettingsNavRow(
+                        title = stringResource(R.string.settings_hidden_apps_dialog_title),
+                        summary = null,
+                        onClick = { hiddenAppsDialogVisible = true },
+                        modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.HiddenApps).testTag(SETTINGS_MANAGE_HIDDEN_APPS_BUTTON_TAG),
+                    )
+                    SettingsPreviewBlock {
+                        SettingsPreview(
+                            state = state,
+                            dockIconSizeDp = dockIconSizeDp,
+                            dockIconCount = dockIconCount,
+                            part = SettingsPreviewPart.AppList,
                         )
                     }
-                    Switch(
-                        checked = state.isContactSearchEnabled,
-                        onCheckedChange = onContactSearchEnabledChanged,
-                        modifier = Modifier.testTag(CONTACT_SEARCH_SWITCH_TAG),
-                    )
                 }
-                // Only meaningful once contacts are searchable, since a contact's
-                // Call action is the launcher's only calling surface — shown as a
-                // sub-setting of the switch above rather than as a permanent row
-                // every user scrolls past, the same conditional treatment the work
-                // dock row gets.
-                if (state.isContactSearchEnabled) {
+                SettingsSectionHeader(SettingsSection.Appearance, sectionHeaderColor, recordSectionOffset(SettingsSection.Appearance))
+                SectionCard {
                     SettingsDropdownRow(
-                        title = stringResource(R.string.settings_call_using_title),
-                        titleTag = CALL_METHOD_TITLE_TAG,
+                        title = stringResource(R.string.settings_theme_title),
+                        titleTag = THEME_MODE_TITLE_TAG,
+                        searchTarget = SettingsSearchTarget.Theme,
                     ) { dropdownModifier ->
-                        CallMethodDropdown(
-                            selected = state.callMethod,
-                            onCallMethodChanged = onCallMethodChanged,
-                            modifier = dropdownModifier,
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_search_calendar_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    Switch(
-                        checked = state.isCalendarSearchEnabled,
-                        onCheckedChange = onCalendarSearchEnabledChanged,
-                        modifier = Modifier.testTag(CALENDAR_SEARCH_SWITCH_TAG),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            stringResource(R.string.settings_analytics_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    Switch(
-                        checked = state.isTelemetryEnabled,
-                        onCheckedChange = onTelemetryEnabledChanged,
-                        modifier = Modifier.testTag(ANALYTICS_SWITCH_TAG),
-                    )
-                }
-                SettingsDropdownRow(
-                    title = stringResource(R.string.settings_theme_title),
-                    titleTag = THEME_MODE_TITLE_TAG,
-                ) { dropdownModifier ->
                         ThemeModeDropdown(
                             selected = state.themeMode,
                             onThemeModeChanged = onThemeModeChanged,
                             modifier = dropdownModifier,
                         )
-                }
-                SettingsDropdownRow(
-                    title = stringResource(R.string.settings_icon_shape_title),
-                    titleTag = ICON_SHAPE_TITLE_TAG,
-                ) { dropdownModifier ->
+                    }
+                    SettingsDropdownRow(
+                        title = stringResource(R.string.settings_icon_shape_title),
+                        titleTag = ICON_SHAPE_TITLE_TAG,
+                        searchTarget = SettingsSearchTarget.IconShape,
+                    ) { dropdownModifier ->
                         IconShapeDropdown(
                             selected = state.iconShape,
                             onIconShapeChanged = onIconShapeChanged,
                             modifier = dropdownModifier,
                         )
-                }
-                SettingsDropdownRow(
-                    title = stringResource(R.string.settings_icon_theme_title),
-                    titleTag = ICON_THEME_TITLE_TAG,
-                ) { dropdownModifier ->
+                    }
+                    SettingsDropdownRow(
+                        title = stringResource(R.string.settings_icon_theme_title),
+                        titleTag = ICON_THEME_TITLE_TAG,
+                        searchTarget = SettingsSearchTarget.IconTheme,
+                    ) { dropdownModifier ->
                         IconThemeDropdown(
                             selected = state.iconTheme,
                             onIconThemeChanged = onIconThemeChanged,
                             modifier = dropdownModifier,
                         )
+                    }
+                    // Here rather than under Dock: the size it sets is the app
+                    // list's icon size as well as the dock's.
+                    Column(modifier = Modifier.settingsSearchTarget(SettingsSearchTarget.IconsPerRow)) {
+                    Text(
+                        text = stringResource(R.string.settings_dock_icon_count_label, dockIconCount),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Slider(
+                        value = dockIconCount.toFloat(),
+                        onValueChange = { value -> onDockVisibleIconCountChanged(value.roundToInt()) },
+                        valueRange = slotCountRange.first.toFloat()..slotCountRange.last.toFloat(),
+                        steps = (slotCountRange.last - slotCountRange.first - 1).coerceAtLeast(0),
+                        modifier = Modifier.testTag(DOCK_ICON_COUNT_SLIDER_TAG),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_dock_icon_size_value, dockIconSizeDp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    }
+                }
+                SettingsSectionHeader(SettingsSection.Dock, sectionHeaderColor, recordSectionOffset(SettingsSection.Dock))
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.ShowDock),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_dock_enabled_title), style = MaterialTheme.typography.titleMedium)
+                        }
+                        Switch(
+                            checked = state.isDockEnabled,
+                            onCheckedChange = onDockEnabledChanged,
+                            modifier = Modifier.testTag(DOCK_ENABLED_SWITCH_TAG),
+                        )
+                    }
+                    if (state.isWorkProfileConfigured) {
+                        WorkDockSettingsRow(
+                            isWorkDockEnabled = state.isWorkDockEnabled,
+                            isWorkProfileActive = state.isWorkProfileActive,
+                            onWorkDockEnabledChanged = onWorkDockEnabledChanged,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.DockStyle),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_dock_layout_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        DockLayoutDropdown(
+                            selected = state.dockLayout,
+                            onLayoutChanged = onDockLayoutChanged,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.DockPosition),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_dock_placement_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        DockPlacementDropdown(
+                            selected = state.dockPlacement,
+                            onPlacementChanged = onDockPlacementChanged,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.LandscapeDock),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_landscape_dock_position_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        LandscapeDockPositionDropdown(
+                            selected = state.landscapeDockPosition,
+                            onPositionChanged = onLandscapeDockPositionChanged,
+                        )
+                    }
+                    // Nothing to preview with the dock off.
+                    if (state.isDockEnabled) {
+                        SettingsPreviewBlock {
+                            SettingsPreview(
+                                state = state,
+                                dockIconSizeDp = dockIconSizeDp,
+                                dockIconCount = dockIconCount,
+                                part = SettingsPreviewPart.Dock,
+                            )
+                        }
+                }
+                }
+                SettingsSectionHeader(SettingsSection.Search, sectionHeaderColor, recordSectionOffset(SettingsSection.Search))
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.SearchBar),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_search_bar_position_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        SearchBarPositionDropdown(
+                            selected = state.searchBarPosition,
+                            onPositionChanged = onSearchBarPositionChanged,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.KeyboardAutoShow),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_keyboard_auto_show_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Switch(
+                            checked = state.isKeyboardAutoShown,
+                            onCheckedChange = onKeyboardAutoShownChanged,
+                            modifier = Modifier.testTag(KEYBOARD_AUTO_SHOW_SWITCH_TAG),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.SearchContacts),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_search_contacts_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Switch(
+                            checked = state.isContactSearchEnabled,
+                            onCheckedChange = onContactSearchEnabledChanged,
+                            modifier = Modifier.testTag(CONTACT_SEARCH_SWITCH_TAG),
+                        )
+                    }
+                    // Only meaningful once contacts are searchable, since a contact's
+                    // Call action is the launcher's only calling surface — shown as a
+                    // sub-setting of the switch above rather than as a permanent row
+                    // every user scrolls past, the same conditional treatment the work
+                    // dock row gets.
+                    if (state.isContactSearchEnabled) {
+                        SettingsDropdownRow(
+                            title = stringResource(R.string.settings_call_using_title),
+                            titleTag = CALL_METHOD_TITLE_TAG,
+                        searchTarget = SettingsSearchTarget.CallUsing,
+                        ) { dropdownModifier ->
+                            CallMethodDropdown(
+                                selected = state.callMethod,
+                                onCallMethodChanged = onCallMethodChanged,
+                                modifier = dropdownModifier,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.SearchCalendar),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_search_calendar_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Switch(
+                            checked = state.isCalendarSearchEnabled,
+                            onCheckedChange = onCalendarSearchEnabledChanged,
+                            modifier = Modifier.testTag(CALENDAR_SEARCH_SWITCH_TAG),
+                        )
+                    }
+                }
+                SettingsSectionHeader(SettingsSection.HomeScreen, sectionHeaderColor, recordSectionOffset(SettingsSection.HomeScreen))
+                SectionCard {
+                    WallpaperSettingsRows(
+                        isWallpaperShown = state.isWallpaperShown,
+                        onWallpaperShownChanged = onWallpaperShownChanged,
+                        onChangeWallpaper = onChangeWallpaper,
+                    )
+                    HomeWidgetsSettingsRows(
+                        isHomeWidgetsShown = state.isHomeWidgetsShown,
+                        onHomeWidgetsShownChanged = onHomeWidgetsShownChanged,
+                        onEditHomeWidgets = onEditHomeWidgets,
+                        isKioskMode = state.isKioskMode,
+                        onKioskModeChanged = onKioskModeChanged,
+                        onOpenKioskSettings = { subPage = SettingsSubPage.Kiosk },
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.ShowAgenda),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_show_agenda_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Switch(
+                            checked = state.isAgendaEnabled,
+                            onCheckedChange = onAgendaEnabledChanged,
+                            modifier = Modifier.testTag(SHOW_AGENDA_SWITCH_TAG),
+                        )
+                    }
+                }
+                SettingsSectionHeader(SettingsSection.Privacy, sectionHeaderColor, recordSectionOffset(SettingsSection.Privacy))
+                SectionCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.Analytics),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_analytics_title),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        Switch(
+                            checked = state.isTelemetryEnabled,
+                            onCheckedChange = onTelemetryEnabledChanged,
+                            modifier = Modifier.testTag(ANALYTICS_SWITCH_TAG),
+                        )
+                    }
+                    // Only with Tellyport installed: nothing to turn on otherwise. In Privacy
+                    // because it lets Tellyport see which of these apps you open.
+                    if (state.isTellyportInstalled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().settingsSearchTarget(SettingsSearchTarget.OpenWithTellyport),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.settings_tellyport_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                            }
+                            Switch(
+                                checked = state.isTellyportEnabled,
+                                onCheckedChange = onTellyportEnabledChanged,
+                                modifier = Modifier.testTag(TELLYPORT_SWITCH_TAG),
+                            )
+                        }
+                    }
                 }
             }
-            Button(
-                onClick = { hiddenAppsDialogVisible = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(SETTINGS_MANAGE_HIDDEN_APPS_BUTTON_TAG),
-            ) {
-                Text(stringResource(R.string.settings_manage_hidden_apps_button))
-            }
-            Text(
-                text = stringResource(R.string.settings_dock_preview_label),
-                style = MaterialTheme.typography.titleMedium,
-                color = bareTextColor,
-            )
-            SettingsPreview(
-                state = state,
-                dockIconSizeDp = dockIconSizeDp,
-                dockIconCount = dockIconCount,
-            )
         }
+        }
+    }
     }
     if (hiddenAppsDialogVisible) {
         HiddenAppsDialog(
@@ -7197,7 +9374,32 @@ internal fun SettingsScreen(
             onDismiss = { hiddenAppsDialogVisible = false },
         )
     }
+        }
+    }
+    }
 }
+
+/** The pages of Settings: the page itself, and those it opens in place of itself. */
+private enum class SettingsPage { Main, Folders, Kiosk, Licenses }
+
+/**
+ * Room kept under the pinned alerts for the search field (56dp and its 8dp
+ * gap) and at least three result rows (56dp each) or the chips and a little
+ * of the page.
+ */
+private const val SETTINGS_BELOW_ALERTS_RESERVE_DP = 64 + 3 * 56
+
+/**
+ * How tall the pinned alerts above Settings' search field may grow, with
+ * [available] px under the title: half of it, less if the field and its
+ * results need more of it ([reserve] px).
+ */
+internal fun settingsAlertsMaxHeight(available: Int, reserve: Int): Int =
+    minOf(available / 2, available - reserve).coerceAtLeast(0)
+
+/** Whether [SettingsBuildBannerSlot] shows anything. */
+private fun settingsHasBuildBanner(playUpdate: PlayUpdateState, buildSourceInfo: BuildSourceInfo?): Boolean =
+    (playUpdate as? PlayUpdateState.Available)?.shouldPrompt == true || buildSourceInfo != null
 
 @Composable
 private fun SettingsBuildBannerSlot(
@@ -7379,6 +9581,7 @@ private fun AppListLayoutDropdown(
     onLayoutChanged: (AppListLayout) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.AppListStyle) { expanded = true }
     val selectedLabelRes = when (selected) {
         AppListLayout.NameBeside -> R.string.settings_app_list_layout_option_name_beside
         AppListLayout.NameBelow -> R.string.settings_app_list_layout_option_name_below
@@ -7434,6 +9637,7 @@ private fun DockLayoutDropdown(
     onLayoutChanged: (DockLayout) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.DockStyle) { expanded = true }
     val selectedLabelRes = when (selected) {
         DockLayout.IconOnly -> R.string.settings_app_list_layout_option_icon_only
         DockLayout.TitleBelow -> R.string.settings_app_list_layout_option_name_below
@@ -7475,11 +9679,138 @@ private fun DockLayoutDropdown(
 }
 
 @Composable
+private fun SearchBarPositionDropdown(
+    selected: SearchBarPosition,
+    onPositionChanged: (SearchBarPosition) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.SearchBar) { expanded = true }
+    fun labelRes(position: SearchBarPosition) = when (position) {
+        SearchBarPosition.Top -> R.string.settings_search_bar_position_option_top
+        SearchBarPosition.Bottom -> R.string.settings_search_bar_position_option_bottom
+    }
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.testTag(SEARCH_BAR_POSITION_DROPDOWN_TAG),
+        ) {
+            Text(stringResource(labelRes(selected)))
+            Icon(
+                LauncherIcons.ArrowDropDown,
+                contentDescription = null,
+            )
+        }
+        LauncherDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            SearchBarPosition.entries.forEach { position ->
+                DropdownMenuItem(
+                    text = { LauncherMenuItemText(stringResource(labelRes(position))) },
+                    modifier = Modifier.testTag("$SEARCH_BAR_POSITION_OPTION_TAG:${position.name}"),
+                    onClick = {
+                        expanded = false
+                        onPositionChanged(position)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockPlacementDropdown(
+    selected: DockPlacement,
+    onPlacementChanged: (DockPlacement) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.DockPosition) { expanded = true }
+    fun labelRes(placement: DockPlacement) = when (placement) {
+        DockPlacement.Bottom -> R.string.settings_dock_placement_option_bottom
+        DockPlacement.Top -> R.string.settings_dock_placement_option_top
+    }
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.testTag(DOCK_PLACEMENT_DROPDOWN_TAG),
+        ) {
+            Text(stringResource(labelRes(selected)))
+            Icon(
+                LauncherIcons.ArrowDropDown,
+                contentDescription = null,
+            )
+        }
+        LauncherDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            DockPlacement.entries.forEach { placement ->
+                DropdownMenuItem(
+                    text = { LauncherMenuItemText(stringResource(labelRes(placement))) },
+                    modifier = Modifier.testTag("$DOCK_PLACEMENT_OPTION_TAG:${placement.name}"),
+                    onClick = {
+                        expanded = false
+                        onPlacementChanged(placement)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LandscapeDockPositionDropdown(
+    selected: LandscapeDockPosition,
+    onPositionChanged: (LandscapeDockPosition) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.LandscapeDock) { expanded = true }
+    fun labelRes(position: LandscapeDockPosition) = when (position) {
+        LandscapeDockPosition.Bottom -> R.string.settings_landscape_dock_position_option_bottom
+        LandscapeDockPosition.Right -> R.string.settings_landscape_dock_position_option_right
+        LandscapeDockPosition.BothSides -> R.string.settings_landscape_dock_position_option_both_sides
+    }
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.testTag(LANDSCAPE_DOCK_POSITION_DROPDOWN_TAG),
+        ) {
+            Text(stringResource(labelRes(selected)))
+            Icon(
+                LauncherIcons.ArrowDropDown,
+                contentDescription = null,
+            )
+        }
+        LauncherDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            LandscapeDockPosition.entries.forEach { position ->
+                DropdownMenuItem(
+                    text = { LauncherMenuItemText(stringResource(labelRes(position))) },
+                    modifier = when (position) {
+                        LandscapeDockPosition.Bottom -> Modifier
+                        LandscapeDockPosition.Right -> Modifier.testTag(LANDSCAPE_DOCK_POSITION_OPTION_RIGHT_TAG)
+                        LandscapeDockPosition.BothSides ->
+                            Modifier.testTag(LANDSCAPE_DOCK_POSITION_OPTION_BOTH_SIDES_TAG)
+                    },
+                    onClick = {
+                        expanded = false
+                        onPositionChanged(position)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AppListSortOrderDropdown(
     selected: AppListSortOrder,
     onSortOrderChanged: (AppListSortOrder) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.SortApps) { expanded = true }
     val selectedLabelRes = when (selected) {
         AppListSortOrder.Usage -> R.string.settings_app_list_sort_option_usage
         AppListSortOrder.UsageReversed -> R.string.settings_app_list_sort_option_usage_reversed
@@ -7561,9 +9892,10 @@ private fun AppListSortOrderDropdown(
 private fun SettingsDropdownRow(
     title: String,
     titleTag: String,
+    searchTarget: SettingsSearchTarget,
     dropdown: @Composable (Modifier) -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().settingsSearchTarget(searchTarget)) {
         val dropdownMaxWidth = maxWidth / 2
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -7589,6 +9921,7 @@ private fun ThemeModeDropdown(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.Theme) { expanded = true }
     val selectedLabelRes = selected.labelRes()
     Box(modifier) {
         TextButton(
@@ -7627,6 +9960,7 @@ private fun CallMethodDropdown(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.CallUsing) { expanded = true }
     Box(modifier) {
         TextButton(
             onClick = { expanded = true },
@@ -7691,6 +10025,7 @@ private fun IconShapeDropdown(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.IconShape) { expanded = true }
     Box(modifier) {
         TextButton(
             onClick = { expanded = true },
@@ -7742,6 +10077,7 @@ private fun IconThemeDropdown(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    OpenWhenSearchedFor(SettingsSearchTarget.IconTheme) { expanded = true }
     Box(modifier) {
         TextButton(
             onClick = { expanded = true },
@@ -7845,15 +10181,14 @@ internal fun rememberBugReportTrigger(onShared: () -> Unit = {}): () -> Unit {
 @Composable
 private fun SettingsOverflowMenu(
     onOpenLauncherAppInfo: () -> Unit,
-    onOpenLicenses: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onReportBug: () -> Unit,
     // The icon sits in Settings' bare (uncarded) header row, so over the
     // wallpaper it needs the same wallpaper-hint contrast color as the title
     // next to it; the theme color stands when the wallpaper is off.
     iconTint: Color,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var aboutVisible by remember { mutableStateOf(false) }
-    val startBugReport = rememberBugReportTrigger()
     Box {
         IconButton(
             onClick = { expanded = true },
@@ -7875,7 +10210,7 @@ private fun SettingsOverflowMenu(
                 modifier = Modifier.testTag(SETTINGS_ABOUT_ACTION_TAG),
                 onClick = {
                     expanded = false
-                    aboutVisible = true
+                    onOpenAbout()
                 },
             )
             DropdownMenuItem(
@@ -7891,13 +10226,10 @@ private fun SettingsOverflowMenu(
                 modifier = Modifier.testTag(SETTINGS_REPORT_BUG_ACTION_TAG),
                 onClick = {
                     expanded = false
-                    startBugReport()
+                    onReportBug()
                 },
             )
         }
-    }
-    if (aboutVisible) {
-        AboutDialog(onDismiss = { aboutVisible = false }, onOpenLicenses = onOpenLicenses)
     }
 }
 
@@ -8095,36 +10427,143 @@ private fun AboutDialog(onDismiss: () -> Unit, onOpenLicenses: () -> Unit) {
     )
 }
 
+/** The real app list, inert, as the Settings previews draw it. */
+@Composable
+private fun SettingsPreviewAppsCard(
+    state: LauncherUiState,
+    iconSizeDp: Int,
+    modifier: Modifier = Modifier,
+    onFirstRowHeight: ((Int) -> Unit)? = null,
+) {
+    // With folders on, the user's own folders at the top, as Home groups its
+    // blank-query list (the same grouping, over the same state).
+    val aiFolders = if (state.isAiSortEnabled) state.appFolderAiAssignments else emptyMap()
+    val grouping = remember(
+        state.filteredApps,
+        state.appFolders,
+        state.appFolderAssignments,
+        aiFolders,
+        state.playCategories,
+        state.isAppFoldersEnabled,
+    ) {
+        if (state.isAppFoldersEnabled) {
+            groupAppList(state.filteredApps, state.appFolders, state.appFolderAssignments, aiFolders, state.playCategories)
+        } else {
+            null
+        }
+    }
+    AppsCard(
+        apps = grouping?.looseApps ?: state.filteredApps,
+        folders = grouping?.folders.orEmpty(),
+        dockLimit = Int.MAX_VALUE,
+        layout = state.appListLayout,
+        iconSizeDp = iconSizeDp,
+        highlightFirst = state.query.isNotBlank(),
+        reverseLayout = state.appListSortOrder.isReversed,
+        scrollResetKey = state.query,
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        onFirstRowHeight = onFirstRowHeight,
+        onLaunchApp = {},
+        onOpenAppInfo = {},
+        onToggleDock = { _, _ -> },
+        onResetRank = {},
+        onRenameApp = { _, _ -> },
+        onSetAppIconOverride = {},
+        onClearAppIconOverride = {},
+        onSetAppBadge = { _, _ -> },
+        onHideApp = {},
+        onUninstallApp = {},
+    )
+}
+
+/** The real dock, inert, as the Settings previews draw it. */
+@Composable
+private fun SettingsPreviewDockCard(
+    state: LauncherUiState,
+    dockIconSizeDp: Int,
+    dockIconCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    DockCard(
+        dockedApps = state.dockedApps,
+        dockPositions = state.dockPositions,
+        dockFolders = state.dockFolders,
+        dockIconSizeDp = dockIconSizeDp,
+        dockIconCount = dockIconCount,
+        dockLayout = state.dockLayout,
+        isSortReversed = state.appListSortOrder.isReversed,
+        modifier = modifier,
+        contentPadding = PaddingValues(0.dp),
+        onLaunchApp = {},
+        onOpenAppInfo = {},
+        onToggleDock = { _, _ -> },
+        onReorderDock = { _, _, _ -> },
+        onResetRank = {},
+        onRenameApp = { _, _ -> },
+        onSetAppIconOverride = {},
+        onClearAppIconOverride = {},
+        onSetAppBadge = { _, _ -> },
+        onHideApp = {},
+        onUninstallApp = {},
+    )
+}
+
+
+/** Which part of Home a Settings preview draws, at the foot of the section it previews. */
+internal enum class SettingsPreviewPart {
+    /** The app list alone, in App list. */
+    AppList,
+
+    /** The dock alone, in Dock. */
+    Dock,
+}
+
+/** A labeled preview at the foot of the section card it previews. */
+@Composable
+private fun SettingsPreviewBlock(
+    content: @Composable () -> Unit,
+) {
+    // Straight on the section card, with no inset panel of its own: a box
+    // around the preview's own card read as one box too many (maintainer,
+    // 2026-12-16).
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_dock_preview_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        content()
+    }
+}
+
 @Composable
 private fun SettingsPreview(
     state: LauncherUiState,
     dockIconSizeDp: Int,
     dockIconCount: Int,
     modifier: Modifier = Modifier,
+    part: SettingsPreviewPart,
 ) {
-    val previewHeight = (dockIconSizeDp + SETTINGS_PREVIEW_CARD_CHROME_DP).dp
-    // The dock preview tracks the live `state.dockLayout`: `TitleBelow` adds a
-    // `labelSmall` strip beneath each icon, so a fixed `previewHeight` would
-    // clip the title in the preview the moment the user picks the option from
-    // the dropdown sitting just above. `SETTINGS_PREVIEW_CARD_CHROME_DP` is
-    // exactly `DOCK_ITEM_VERTICAL_PADDING_DP + SECTION_CARD_PADDING_DP * 2`,
-    // so adding the slot delta on top keeps the chrome math consistent.
-    val dockPreviewHeight = previewHeight +
-        (dockSlotHeightDp(dockIconSizeDp, state.dockLayout, LocalDensity.current.fontScale) -
-            (dockIconSizeDp + DOCK_ITEM_VERTICAL_PADDING_DP)).dp
-    // Total preview footprint is fixed at SETTINGS_PREVIEW_BAR_COUNT bars so the
-    // user can see the space reserved for secondary bars and the dock.
-    val totalPreviewHeight =
-        previewHeight * SETTINGS_PREVIEW_BAR_COUNT +
-            SETTINGS_PREVIEW_SPACING_DP.dp * (SETTINGS_PREVIEW_BAR_COUNT - 1)
-    val dockPreviewBudget = if (state.isDockEnabled) {
-        dockPreviewHeight + SETTINGS_PREVIEW_SPACING_DP.dp
+    // One row tall, with no card inset: a grid row is a dock slot's height;
+    // a list row is the first row's height as the list draws it (a name can
+    // wrap, or a large font outgrow the icon), and its usual height until then.
+    val fontScale = LocalDensity.current.fontScale
+    val estimatedRowHeight = when (state.appListLayout) {
+        AppListLayout.NameBeside -> APP_ROW_HEIGHT_DP
+        AppListLayout.NameBelow -> dockSlotHeightDp(dockIconSizeDp, DockLayout.TitleBelow, fontScale)
+        AppListLayout.IconOnly -> dockSlotHeightDp(dockIconSizeDp, DockLayout.IconOnly, fontScale)
+    }.dp
+    var drawnRowHeightPx by remember(state.appListLayout) { mutableIntStateOf(0) }
+    val appListPreviewHeight = if (state.appListLayout == AppListLayout.NameBeside && drawnRowHeightPx > 0) {
+        with(LocalDensity.current) { drawnRowHeightPx.toDp() }
     } else {
-        0.dp
+        estimatedRowHeight
     }
-    val appListHeight = totalPreviewHeight -
-        (previewHeight + SETTINGS_PREVIEW_SPACING_DP.dp) -
-        dockPreviewBudget
+    val dockPreviewHeight = dockSlotHeightDp(dockIconSizeDp, state.dockLayout, fontScale).dp
     // The preview is visual-only on every interaction surface:
     //   - clearAndSetSemantics on the wrapper strips the cards' descendant
     //     semantics from the MERGED tree, so TalkBack, Switch Access,
@@ -8157,98 +10596,46 @@ private fun SettingsPreview(
             // The tag is set inside clearAndSetSemantics (not via testTag before
             // it) so it survives the wipe: tests locate the preview's footprint
             // through it while the cards' descendant semantics stay stripped.
-            .clearAndSetSemantics { testTag = SETTINGS_PREVIEW_TAG },
+            .clearAndSetSemantics {
+                testTag = when (part) {
+                    SettingsPreviewPart.AppList -> SETTINGS_APP_LIST_PREVIEW_TAG
+                    SettingsPreviewPart.Dock -> SETTINGS_DOCK_PREVIEW_TAG
+                }
+            },
     ) {
         // No overflow chevrons anywhere inside the preview: it renders the real
         // cards, but nothing in it scrolls or responds, so a chevron there
         // offers to page a list that will not move — and on the recents row it
         // is the horizontal pair, on the app list and dock the vertical one.
         CompositionLocalProvider(LocalScrollChevronsEnabled provides false) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(SETTINGS_PREVIEW_SPACING_DP.dp),
-        ) {
-            if (state.isHomeWidgetsShown) {
-                // Home's widgets win the slot over the wallpaper, as on Home.
-                // A sketch of their grid rather than hosted widgets: see
-                // HomeWidgetsSketch.
-                HomeWidgetsSketch(
-                    widgetIds = state.homeWidgetIds,
-                    widgetHeights = state.widgetHeights,
-                    widgetSpans = state.widgetSpans,
-                    modifier = Modifier.height(appListHeight),
-                )
-            } else if (state.isWallpaperShown) {
-                // Mirror Home's empty-query state exactly: with "Show
-                // wallpaper" on, Home replaces the app list with a
-                // transparent wallpaper slot, so the preview does the same —
-                // the backdrop cutout behind this strip reveals the real
-                // wallpaper through this slot, which is both what Home
-                // actually looks like and what makes the wallpaper clearly
-                // visible in the preview. The cards below keep exactly the
-                // widths and sizes Home uses (no inset), so the dock preview
-                // is true to the real dock.
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(appListHeight)
-                        .testTag(SETTINGS_PREVIEW_WALLPAPER_SLOT_TAG),
-                )
-            } else {
-                AppsCard(
-                    apps = state.filteredApps,
-                    dockLimit = Int.MAX_VALUE,
-                    layout = state.appListLayout,
-                    iconSizeDp = dockIconSizeDp,
-                    highlightFirst = state.query.isNotBlank(),
-                    reverseLayout = state.appListSortOrder.isReversed,
-                    scrollResetKey = state.query,
-                    modifier = Modifier.height(appListHeight),
-                    onLaunchApp = {},
-                    onOpenAppInfo = {},
-                    onToggleDock = { _, _ -> },
-                    onResetRank = {},
-                    onRenameApp = { _, _ -> },
-                    onSetAppIconOverride = {},
-                    onClearAppIconOverride = {},
-                    onSetAppBadge = { _, _ -> },
-                    onHideApp = {},
-                    onUninstallApp = {},
-                )
+        // Laid out at the width of Home's card content, so a row fits as many
+        // icons as Home's, at full size: the section card's content is a little
+        // narrower, so the preview reaches into its inset to get there (and is
+        // scaled down only if even that is too narrow).
+        val homeContentWidthDp = LocalConfiguration.current.screenWidthDp -
+            2 * (HOME_CONTENT_HORIZONTAL_INSET_DP + SECTION_CARD_PADDING_DP)
+        Column(modifier = Modifier.layoutAtWidthScaledToFit(homeContentWidthDp.dp, bleed = SECTION_CARD_PADDING_DP.dp)) {
+            when (part) {
+                SettingsPreviewPart.AppList -> {
+                    // The app list as it draws while typing, whatever fills the
+                    // slot on an empty query: this is the App list section's
+                    // preview, so it shows the list those settings change.
+                    SettingsPreviewAppsCard(
+                        state = state,
+                        iconSizeDp = dockIconSizeDp,
+                        modifier = Modifier.height(appListPreviewHeight),
+                        onFirstRowHeight = { drawnRowHeightPx = it },
+                    )
+                }
+                SettingsPreviewPart.Dock -> {
+                    SettingsPreviewDockCard(
+                        state = state,
+                        dockIconSizeDp = dockIconSizeDp,
+                        dockIconCount = dockIconCount,
+                        modifier = Modifier.height(dockPreviewHeight),
+                    )
+                }
             }
-            if (state.isDockEnabled) {
-                DockCard(
-                    dockedApps = state.dockedApps,
-                    dockPositions = state.dockPositions,
-                    dockFolders = state.dockFolders,
-                    dockIconSizeDp = dockIconSizeDp,
-                    dockIconCount = dockIconCount,
-                    dockLayout = state.dockLayout,
-                    modifier = Modifier.height(dockPreviewHeight),
-                    onLaunchApp = {},
-                    onOpenAppInfo = {},
-                    onToggleDock = { _, _ -> },
-                    onReorderDock = { _, _, _ -> },
-                    onResetRank = {},
-                    onRenameApp = { _, _ -> },
-                    onSetAppIconOverride = {},
-                    onClearAppIconOverride = {},
-                    onSetAppBadge = { _, _ -> },
-                    onHideApp = {},
-                    onUninstallApp = {},
-                )
-            }
-            // Mirror Home: recents is always a secondary bar, independent of the dock.
-            RecentsCard(
-                recentApps = state.recentApps,
-                isVisible = true,
-                dockIconSizeDp = dockIconSizeDp,
-                modifier = Modifier.height(previewHeight),
-                onLaunchApp = {},
-                onOpenAppInfo = {},
-                onToggleDock = { _, _ -> },
-                onDismissRecent = {},
-            )
         }
         }
         Box(
@@ -8428,13 +10815,158 @@ internal fun selectionHighlightOnColor(): Color =
 private fun isDarkColorScheme(): Boolean =
     MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-private const val SETTINGS_PREVIEW_CARD_CHROME_DP = 40
-private const val SETTINGS_PREVIEW_BAR_COUNT = 3
-// The preview mirrors the home screen's stacked cards, so its bar-to-bar gap
-// tracks the same shared constant that drives every home card-to-card margin.
-private const val SETTINGS_PREVIEW_SPACING_DP = HOME_CARD_SPACING_DP
-
 // Play update badge dot — a "presence" dot (no count or number), matching
 // Android's standard notification dot, scaled down for the smaller
 // search-field gear icon.
 private const val PLAY_UPDATE_BADGE_SIZE_DP = 8
+
+/** Settings search's index, its text resolved for the current locale. */
+@Composable
+private fun rememberSettingsSearchEntries(): List<SettingsSearchEntry> {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    return remember(context, configuration) {
+        val res = context.resources
+        val pageTemplate = R.string.settings_search_location_page
+        SettingsSearchTarget.entries.map { target ->
+            val section = target.section?.let { res.getString(it.titleRes) }
+            val location = when {
+                target.isMenuItem -> res.getString(R.string.settings_search_location_menu)
+                section == null -> res.getString(R.string.settings_title)
+                target.page == SettingsSubPage.Folders ->
+                    res.getString(pageTemplate, section, res.getString(R.string.settings_folders_title))
+                target.page == SettingsSubPage.Kiosk ->
+                    res.getString(pageTemplate, section, res.getString(R.string.settings_kiosk_mode_title))
+                else -> section
+            }
+            SettingsSearchEntry(
+                target = target,
+                title = res.getString(target.titleRes),
+                location = location,
+                options = target.optionRes.map(res::getString),
+                keywords = target.keywordsRes?.let { res.getString(it) }
+                    ?.split(',')?.map(String::trim)?.filter(String::isNotEmpty).orEmpty(),
+            )
+        }
+    }
+}
+
+/** What a search result's setting is set to now, shown at the end of its row. */
+@Composable
+private fun settingsSearchValue(target: SettingsSearchTarget, state: LauncherUiState, iconsPerRow: Int): String? {
+    @Composable
+    fun onOff(on: Boolean) = stringResource(if (on) R.string.settings_state_on else R.string.settings_state_off)
+    return when (target) {
+        SettingsSearchTarget.AppListStyle -> stringResource(
+            when (state.appListLayout) {
+                AppListLayout.NameBeside -> R.string.settings_app_list_layout_option_name_beside
+                AppListLayout.NameBelow -> R.string.settings_app_list_layout_option_name_below
+                AppListLayout.IconOnly -> R.string.settings_app_list_layout_option_icon_only
+            },
+        )
+        SettingsSearchTarget.SortApps -> stringResource(
+            when (state.appListSortOrder) {
+                AppListSortOrder.Usage -> R.string.settings_app_list_sort_option_usage
+                AppListSortOrder.UsageReversed -> R.string.settings_app_list_sort_option_usage_reversed
+                AppListSortOrder.Alphabetical -> R.string.settings_app_list_sort_option_name
+                AppListSortOrder.AlphabeticalReversed -> R.string.settings_app_list_sort_option_name_reversed
+            },
+        )
+        SettingsSearchTarget.LetterStrip -> onOff(state.isLetterStripEnabled)
+        SettingsSearchTarget.Folders, SettingsSearchTarget.GroupIntoFolders -> onOff(state.isAppFoldersEnabled)
+        SettingsSearchTarget.AiSort -> onOff(state.isAiSortEnabled)
+        SettingsSearchTarget.PlaySortAuto -> onOff(state.playSort.isAutoEnabled)
+        SettingsSearchTarget.Theme -> stringResource(state.themeMode.labelRes())
+        SettingsSearchTarget.IconShape -> stringResource(state.iconShape.labelRes())
+        SettingsSearchTarget.IconTheme -> stringResource(state.iconTheme.labelRes())
+        SettingsSearchTarget.IconsPerRow -> iconsPerRow.toString()
+        SettingsSearchTarget.ShowDock -> onOff(state.isDockEnabled)
+        SettingsSearchTarget.WorkDock -> onOff(state.isWorkDockEnabled)
+        SettingsSearchTarget.DockStyle -> stringResource(
+            when (state.dockLayout) {
+                DockLayout.IconOnly -> R.string.settings_app_list_layout_option_icon_only
+                DockLayout.TitleBelow -> R.string.settings_app_list_layout_option_name_below
+            },
+        )
+        SettingsSearchTarget.DockPosition -> stringResource(
+            when (state.dockPlacement) {
+                DockPlacement.Bottom -> R.string.settings_dock_placement_option_bottom
+                DockPlacement.Top -> R.string.settings_dock_placement_option_top
+            },
+        )
+        SettingsSearchTarget.LandscapeDock -> stringResource(
+            when (state.landscapeDockPosition) {
+                LandscapeDockPosition.Bottom -> R.string.settings_landscape_dock_position_option_bottom
+                LandscapeDockPosition.Right -> R.string.settings_landscape_dock_position_option_right
+                LandscapeDockPosition.BothSides -> R.string.settings_landscape_dock_position_option_both_sides
+            },
+        )
+        SettingsSearchTarget.SearchBar -> stringResource(
+            when (state.searchBarPosition) {
+                SearchBarPosition.Top -> R.string.settings_search_bar_position_option_top
+                SearchBarPosition.Bottom -> R.string.settings_search_bar_position_option_bottom
+            },
+        )
+        SettingsSearchTarget.KeyboardAutoShow -> onOff(state.isKeyboardAutoShown)
+        SettingsSearchTarget.SearchContacts -> onOff(state.isContactSearchEnabled)
+        SettingsSearchTarget.CallUsing -> stringResource(state.callMethod.labelRes())
+        SettingsSearchTarget.SearchCalendar -> onOff(state.isCalendarSearchEnabled)
+        SettingsSearchTarget.OpenWithTellyport -> onOff(state.isTellyportEnabled)
+        SettingsSearchTarget.ShowWallpaper -> onOff(state.isWallpaperShown)
+        SettingsSearchTarget.HomeWidgets -> onOff(state.isHomeWidgetsShown)
+        SettingsSearchTarget.Kiosk, SettingsSearchTarget.KioskMode -> onOff(state.isKioskMode)
+        SettingsSearchTarget.ShowAgenda -> onOff(state.isAgendaEnabled)
+        SettingsSearchTarget.KioskLock -> onOff(state.isKioskLock)
+        SettingsSearchTarget.KioskWakeOnCamera -> onOff(state.isKioskDimWhenIdle)
+        SettingsSearchTarget.KioskWakeOnLight -> onOff(state.isKioskWakeOnLight)
+        SettingsSearchTarget.KioskLightLevel ->
+            stringResource(R.string.settings_kiosk_light_level_value, state.kioskLightWakeLux.roundToInt())
+        SettingsSearchTarget.KioskBlankWhenIdle -> onOff(state.isKioskBlankWhenIdle)
+        SettingsSearchTarget.KioskBlankAtNight -> onOff(state.isKioskBlankAtNight)
+        SettingsSearchTarget.Analytics -> onOff(state.isTelemetryEnabled)
+        SettingsSearchTarget.DefaultLauncher,
+        SettingsSearchTarget.HiddenApps,
+        SettingsSearchTarget.EditFolders,
+        SettingsSearchTarget.RestoreFolders,
+        SettingsSearchTarget.AiResort,
+        SettingsSearchTarget.PlaySortResort,
+        SettingsSearchTarget.Wallpaper,
+        SettingsSearchTarget.EditHomeWidgets,
+        SettingsSearchTarget.About,
+        SettingsSearchTarget.AppInfo,
+        SettingsSearchTarget.ReportBug,
+        -> null
+    }
+}
+
+/**
+ * Measures the content at [width], as if it had that much room, reaching up to
+ * [bleed] past each side of the width it is given to get it, and scales it down
+ * (never up), keeping its aspect ratio, only if even that is too narrow.
+ */
+private fun Modifier.layoutAtWidthScaledToFit(width: Dp, bleed: Dp = 0.dp): Modifier = layout { measurable, constraints ->
+    if (!constraints.hasBoundedWidth) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    val targetPx = width.roundToPx()
+    val roomPx = constraints.maxWidth + 2 * bleed.roundToPx()
+    if (targetPx <= roomPx) {
+        val placeable = measurable.measure(constraints.copy(minWidth = targetPx, maxWidth = targetPx))
+        // Centered on the given width, over its sides when wider.
+        return@layout layout(constraints.maxWidth, placeable.height) {
+            placeable.place((constraints.maxWidth - targetPx) / 2, 0)
+        }
+    }
+    val scale = roomPx / targetPx.toFloat()
+    val maxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight / scale).roundToInt() else Constraints.Infinity
+    val placeable = measurable.measure(Constraints(minWidth = targetPx, maxWidth = targetPx, maxHeight = maxHeight))
+    val height = (placeable.height * scale).roundToInt()
+    layout(constraints.maxWidth, height) {
+        placeable.placeWithLayer((constraints.maxWidth - roomPx) / 2, 0) {
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(0f, 0f)
+        }
+    }
+}

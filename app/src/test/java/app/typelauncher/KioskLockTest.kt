@@ -116,9 +116,21 @@ class KioskLockTest {
         grant()
         setScreenLock(true)
         shadowOf(keyguard).setIsDeviceLocked(true)
+        shadowOf(keyguard).setKeyguardLocked(true)
 
         assertEquals(KioskLockResult.AlreadyLocked, lock.lock())
         assertNull(ShadowPowerManager.getLatestWakeLock())
+    }
+
+    @Test
+    fun aDeviceWhoseLockScreenIsNotUpIsLocked() {
+        // The hold would step straight out of it, whatever Android calls it.
+        grant()
+        setScreenLock(true)
+        shadowOf(keyguard).setIsDeviceLocked(true)
+        shadowOf(keyguard).setKeyguardLocked(false)
+
+        assertEquals(KioskLockResult.Locked, lock.lock())
     }
 
     @Before

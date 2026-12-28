@@ -35,11 +35,13 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppIconDisambiguatorScreenshotTest {
 
+    private val ioDispatcherRule = MainLooperIoDispatcherRule()
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @get:Rule
     val ruleChain: RuleChain = RuleChain
-        .outerRule(SeedAmbiguousAppsRule())
+        .outerRule(ioDispatcherRule)
+        .around(SeedAmbiguousAppsRule())
         .around(composeRule)
 
     @Before
@@ -161,10 +163,15 @@ class AppIconDisambiguatorScreenshotTest {
                         "app_metadata",
                         "hidden_apps",
                         "renamed_apps",
+                        AppFolderStore.PREFERENCES_NAME,
                     ).forEach { name ->
                         application.getSharedPreferences(name, android.content.Context.MODE_PRIVATE)
                             .edit().clear().commit()
                     }
+                    // Answer the one-time app folders offer, so the list
+                    // under test starts at the top of the card.
+                    AppFolderStore(application).isOfferAnswered = true
+                    DockSettingsStore(application).isGridOfferAnswered = true
                     seedAmbiguousApps()
                     base.evaluate()
                 }

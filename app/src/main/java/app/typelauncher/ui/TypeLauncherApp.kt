@@ -15,6 +15,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -68,6 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.semantics
@@ -79,6 +81,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -202,6 +205,7 @@ internal fun TypeLauncherApp(
     // (previews, tests).
     onContactSearchEnabledChanged: (Boolean) -> Unit = viewModel::setContactSearchEnabled,
     onCalendarSearchEnabledChanged: (Boolean) -> Unit = viewModel::setCalendarSearchEnabled,
+    onTellyportEnabledChanged: (Boolean) -> Unit = viewModel::setTellyportEnabled,
     // Route through the host too: turning kiosk mode off gives its lock's
     // grant back, and turning the lock on asks for that grant first.
     onKioskModeChanged: (Boolean) -> Unit = viewModel::setKioskMode,
@@ -312,10 +316,42 @@ internal fun TypeLauncherApp(
             onDockEnabledChanged = viewModel::setDockEnabled,
             onAppListLayoutChanged = viewModel::setAppListLayout,
             onDockLayoutChanged = viewModel::setDockLayout,
+            onDockPlacementChanged = viewModel::setDockPlacement,
+            onLandscapeDockPositionChanged = viewModel::setLandscapeDockPosition,
             onDockVisibleIconCountChanged = viewModel::setDockVisibleIconCount,
             onWorkDockEnabledChanged = viewModel::setWorkDockEnabled,
             onAppListSortOrderChanged = viewModel::setAppListSortOrder,
+            onLetterStripEnabledChanged = viewModel::setLetterStripEnabled,
+            onAppFoldersEnabledChanged = viewModel::setAppFoldersEnabled,
+            onDismissAppFoldersOffer = viewModel::dismissAppFoldersOffer,
+            onMoveAppToFolder = viewModel::moveAppToFolder,
+            onCreateAppFolder = viewModel::createAppFolder,
+            onEditAppFolder = viewModel::editAppFolder,
+            onDeleteAppFolder = viewModel::deleteAppFolder,
+            onMergeAppFolder = viewModel::mergeAppFolder,
+            onRestoreAppFolders = viewModel::restoreAppFolders,
+            onNewAppFolder = viewModel::createAppFolder,
+            onAiSortEnabledChanged = viewModel::setAiSortEnabled,
+            onDismissAiSortOffer = viewModel::dismissAiSortOffer,
+            onAcceptGridOffer = viewModel::acceptGridOffer,
+            onDismissGridOffer = viewModel::dismissGridOffer,
+            onResortAppsWithAi = viewModel::resortAppsWithAi,
+            playSortActions = remember(viewModel) {
+                PlaySortActions(
+                    onStart = { chosen, unticked -> viewModel.startPlaySort(chosen, unticked = unticked) },
+                    onResume = viewModel::resumePlaySortNow,
+                    onCancel = viewModel::cancelPlaySort,
+                    onDismissOffer = viewModel::dismissPlaySortOffer,
+                    onAcknowledge = viewModel::acknowledgePlaySortResult,
+                    onAutoChanged = viewModel::setPlaySortAutoEnabled,
+                    onResort = viewModel::resortWithPlay,
+                    onDismissGuessCheck = viewModel::dismissGuessCheck,
+                    onStartGuessCheck = viewModel::startGuessCheck,
+                    onEndGuessCheck = viewModel::endGuessCheck,
+                )
+            },
             onKeyboardAutoShownChanged = viewModel::setKeyboardAutoShown,
+            onSearchBarPositionChanged = viewModel::setSearchBarPosition,
             onWallpaperShownChanged = viewModel::setWallpaperShown,
             onChangeWallpaper = viewModel::openWallpaperPicker,
             onHomeWidgetsShownChanged = viewModel::setHomeWidgetsShown,
@@ -327,6 +363,7 @@ internal fun TypeLauncherApp(
             onAgendaEnabledChanged = viewModel::setAgendaEnabled,
             onContactSearchEnabledChanged = onContactSearchEnabledChanged,
             onCalendarSearchEnabledChanged = onCalendarSearchEnabledChanged,
+            onTellyportEnabledChanged = onTellyportEnabledChanged,
             onKioskDimWhenIdleChanged = onKioskDimWhenIdleChanged,
             onKioskBlankAtNightChanged = onKioskBlankAtNightChanged,
             onKioskBlankWhenIdleChanged = onKioskBlankWhenIdleChanged,
@@ -353,9 +390,11 @@ internal fun TypeLauncherApp(
             onSetRecentsOpen = viewModel::setRecentsOpen,
             onRequestShowKeyboard = viewModel::requestShowKeyboard,
             onKeyboardReservationChanged = viewModel::setKeyboardReservation,
+            onKeyboardFloatingChanged = viewModel::setKeyboardFloating,
             onHomeLandscapeTierChanged = viewModel::setHomeLandscapeTier,
             onDockSuppressedByKeyboardChanged = viewModel::setDockSuppressedByKeyboard,
             keyboardShowRequests = viewModel.keyboardShowRequests,
+            homeReturnEvents = viewModel.homeReturnEvents,
             appWidgetHost = appWidgetHost,
             appWidgetManager = appWidgetManager,
             onAddWidget = onAddWidget,
@@ -370,6 +409,8 @@ internal fun TypeLauncherApp(
             onOpenAgendaEvent = viewModel::openAgendaEvent,
             onSwipeDown = onSwipeDown,
             onDismissCrashBanner = viewModel::dismissCrashBanner,
+            onDismissTellyportCard = viewModel::dismissTellyportCard,
+            settingsPlace = viewModel.settingsPlace,
             onCrashReportShared = viewModel::refreshCrashBanner,
             searchPlaceholderSuffix = searchPlaceholderSuffix,
         )
@@ -425,10 +466,29 @@ internal fun TypeLauncherApp(
     onDockEnabledChanged: (Boolean) -> Unit,
     onAppListLayoutChanged: (AppListLayout) -> Unit,
     onDockLayoutChanged: (DockLayout) -> Unit = {},
+    onDockPlacementChanged: (DockPlacement) -> Unit = {},
+    onLandscapeDockPositionChanged: (LandscapeDockPosition) -> Unit = {},
     onDockVisibleIconCountChanged: (Int) -> Unit,
     onWorkDockEnabledChanged: (Boolean) -> Unit = {},
     onAppListSortOrderChanged: (AppListSortOrder) -> Unit,
+    onLetterStripEnabledChanged: (Boolean) -> Unit = {},
+    onAppFoldersEnabledChanged: (Boolean) -> Unit = {},
+    onDismissAppFoldersOffer: () -> Unit = {},
+    onMoveAppToFolder: (InstalledApp, String?) -> Unit = { _, _ -> },
+    onCreateAppFolder: (InstalledApp, String, FolderIcon) -> Unit = { _, _, _ -> },
+    onEditAppFolder: (AppFolderDef, String, FolderIcon) -> Unit = { _, _, _ -> },
+    onDeleteAppFolder: (AppFolderDef) -> Unit = {},
+    onMergeAppFolder: (AppFolderDef, AppFolderDef) -> Unit = { _, _ -> },
+    onRestoreAppFolders: () -> Unit = {},
+    onNewAppFolder: (String, FolderIcon) -> Unit = { _, _ -> },
+    onAiSortEnabledChanged: (Boolean) -> Unit = {},
+    onDismissAiSortOffer: () -> Unit = {},
+    onResortAppsWithAi: () -> Unit = {},
+    playSortActions: PlaySortActions = PlaySortActions(),
+    onAcceptGridOffer: () -> Unit = {},
+    onDismissGridOffer: () -> Unit = {},
     onKeyboardAutoShownChanged: (Boolean) -> Unit = {},
+    onSearchBarPositionChanged: (SearchBarPosition) -> Unit = {},
     onWallpaperShownChanged: (Boolean) -> Unit = {},
     onChangeWallpaper: () -> Unit = {},
     onHomeWidgetsShownChanged: (Boolean) -> Unit = {},
@@ -440,6 +500,7 @@ internal fun TypeLauncherApp(
     onAgendaEnabledChanged: (Boolean) -> Unit = {},
     onContactSearchEnabledChanged: (Boolean) -> Unit = {},
     onCalendarSearchEnabledChanged: (Boolean) -> Unit = {},
+    onTellyportEnabledChanged: (Boolean) -> Unit = {},
     onKioskDimWhenIdleChanged: (Boolean) -> Unit = {},
     onKioskBlankAtNightChanged: (Boolean) -> Unit = {},
     onKioskBlankWhenIdleChanged: (Boolean) -> Unit = {},
@@ -466,9 +527,11 @@ internal fun TypeLauncherApp(
     onSetRecentsOpen: (Boolean) -> Unit = {},
     onRequestShowKeyboard: () -> Unit = {},
     onKeyboardReservationChanged: (KeyboardReservation) -> Unit = {},
+    onKeyboardFloatingChanged: (Boolean) -> Unit = {},
     onHomeLandscapeTierChanged: (HomeLandscapeTier) -> Unit = {},
     onDockSuppressedByKeyboardChanged: (Boolean) -> Unit = {},
     keyboardShowRequests: SharedFlow<Unit> = MutableSharedFlow(),
+    homeReturnEvents: SharedFlow<Unit> = MutableSharedFlow(),
     appWidgetHost: AppWidgetHost?,
     appWidgetManager: AppWidgetManager?,
     onAddWidget: (WidgetAddRequest) -> Unit,
@@ -483,6 +546,8 @@ internal fun TypeLauncherApp(
     onOpenAgendaEvent: (AgendaEvent) -> Unit,
     onSwipeDown: () -> Unit = {},
     onDismissCrashBanner: () -> Unit = {},
+    onDismissTellyportCard: () -> Unit = {},
+    settingsPlace: SettingsPlace = remember { SettingsPlace() },
     onCrashReportShared: () -> Unit = {},
     searchPlaceholderSuffix: String = BuildConfig.SEARCH_PLACEHOLDER_SUFFIX,
 ) {
@@ -493,7 +558,8 @@ internal fun TypeLauncherApp(
         )
     }
     // Back closes the topmost launcher surface — the settings page (which
-    // overlays the whole carousel when open), then the widget picker, then
+    // overlays the whole carousel when open; its PageHost, composed after this
+    // handler, owns that Back and draws it as the swipe moves), then the widget picker, then
     // an open recents tray — before falling through to the system. Without
     // an in-app handler the system default for back is Activity.finish():
     // as the default home the system immediately relaunches the finished
@@ -513,11 +579,10 @@ internal fun TypeLauncherApp(
     val editingHomeWidgetsOnHome = state.isEditingHomeWidgets &&
         state.destination is LauncherDestination.Home
     BackHandler(
-        enabled = state.isSettingsOpen || state.isAddingWidget || state.isRecentsOpen ||
+        enabled = state.isAddingWidget || state.isRecentsOpen ||
             contactActionsOnHome || editingHomeWidgetsOnHome,
     ) {
         when {
-            state.isSettingsOpen -> onCloseSettings()
             state.isAddingWidget -> onDismissWidgetPicker()
             // Pop the in-list contact-actions mode: step two → step one → out.
             contactActionsOnHome -> onContactActionsBack()
@@ -679,11 +744,9 @@ internal fun TypeLauncherApp(
         ) {
             if (imeVisible) hasSeenVisibleImeThisEntry = true
         }
-        // Held by `rememberUpdatedState` so the LaunchedEffects below — whose
-        // keys deliberately exclude `state.keyboardReservation` to avoid
-        // re-launching every time the persistence callback fires back into
-        // state — still read the freshest value when their `delay` resumes.
-        val currentReservation by rememberUpdatedState(state.keyboardReservation)
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
+        val isWindowFocused = LocalWindowInfo.current.isWindowFocused
         LaunchedEffect(state.keyboardReservation, currentConfigFingerprint, hasSeenVisibleImeThisEntry) {
             val reservation = state.keyboardReservation
             if (!reservation.appliesUnder(currentConfigFingerprint)) return@LaunchedEffect
@@ -706,36 +769,17 @@ internal fun TypeLauncherApp(
                 entryKeyboardBottomPx = candidate
             }
         }
-        // Persist the keyboard's settled height, keyed on the *visible* IME
-        // bottom inset (`WindowInsets.ime`) rather than its animation target.
-        // A multi-stage open — the suggestion strip animating in then
-        // collapsing — makes `imeAnimationTarget` momentarily aim above the
-        // height the keyboard ultimately rests at. The previous target-keyed
-        // growth path debounced that target, but a target that holds steady
-        // above the settled height for the whole open animation (longer than
-        // the debounce) was persisted anyway, then adopted grow-biased into
-        // `entryKeyboardBottomPx` — floating the dock ~30dp above the keyboard
-        // for the rest of the entry on a quick carousel swipe-back. The
-        // visible inset only passes through that peak for a frame or two before
-        // settling, so each climbing/peaking value re-keys this effect and
-        // cancels the pending delay; only a height the keyboard actually holds
-        // still at survives the debounce. `imeVisible` is required so the
-        // reading is ground-truthed, not a still-settling target. Shrinks wait
-        // [IME_SHRINK_DEBOUNCE_MS] longer than growths so a transient inset dip
-        // during an IME layout swap cannot pull the reservation down before the
-        // keyboard settles back.
-        LaunchedEffect(imeBottomPx, imeVisible, currentConfigFingerprint) {
-            if (!imeVisible) return@LaunchedEffect
-            if (imeBottomPx <= currentConfigFingerprint.navBottomPx) return@LaunchedEffect
-            val sameConfig = currentReservation.configFingerprint == currentConfigFingerprint
-            val shrinking = sameConfig && imeBottomPx < currentReservation.bottomPx
-            delay(if (shrinking) IME_SHRINK_DEBOUNCE_MS else IME_GROWTH_DEBOUNCE_MS)
-            resolveKeyboardReservation(
-                settledImeBottomPx = imeBottomPx,
-                config = currentConfigFingerprint,
-                current = currentReservation,
-            )?.let(onKeyboardReservationChanged)
-        }
+        PersistSettledKeyboardGeometry(
+            imeVisible = imeVisible,
+            imeBottomPx = imeBottomPx,
+            imeTargetBottomPx = imeTargetBottomPx,
+            currentConfigFingerprint = currentConfigFingerprint,
+            currentReservation = state.keyboardReservation,
+            isWindowFocused = isWindowFocused,
+            lifecycleState = lifecycleState,
+            onKeyboardReservationChanged = onKeyboardReservationChanged,
+            onKeyboardFloatingChanged = onKeyboardFloatingChanged,
+        )
         // In the cramped-landscape [HomeLandscapeTier.Compact] state the search box
         // is hidden by default; a pull-up (routed to `keyboardShowRequests`)
         // reveals it on demand. In [HomeLandscapeTier.DockNoKeyboard] the box is
@@ -764,7 +808,10 @@ internal fun TypeLauncherApp(
         // imeVisible paths below as the IME animates in.
         val expectKeyboardThisEntry = (state.isKeyboardAutoShown && autoShowKeyboardFits) ||
             searchRevealedInTightLandscape
+        // A floating keyboard pushes nothing up, so its last docked height is
+        // not reserved.
         val stableTypingGeometryAvailable = !state.isSettingsOpen &&
+            !state.isKeyboardFloating &&
             expectKeyboardThisEntry &&
             entryKeyboardBottomPx > navBottomPx
         val shouldUseTypingGeometry = stableTypingGeometryAvailable
@@ -795,11 +842,12 @@ internal fun TypeLauncherApp(
         // flag synchronously during the lifecycle dispatch, before that first
         // frame is drawn.
         var keyboardSeenThisHomePresence by remember { mutableStateOf(false) }
+        var homeDragReservationPinned by remember { mutableStateOf(false) }
+        var homeDragPinnedReservationDp by remember { mutableStateOf(0.dp) }
         LaunchedEffect(imeVisible) {
             LauncherDebugLog.event("Home imeVisible=%s", imeVisible)
             if (imeVisible) keyboardSeenThisHomePresence = true
         }
-        val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
                 // Reset on ON_STOP (fully backgrounded) so the retained
@@ -809,6 +857,7 @@ internal fun TypeLauncherApp(
                 if (event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_RESUME) {
                     keyboardSeenThisHomePresence = false
                     searchRevealedInTightLandscape = false
+                    homeDragReservationPinned = false
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -820,6 +869,7 @@ internal fun TypeLauncherApp(
             if (state.destination !is LauncherDestination.Home || state.isSettingsOpen) {
                 keyboardSeenThisHomePresence = false
                 searchRevealedInTightLandscape = false
+                homeDragReservationPinned = false
             }
         }
         // Gate on the animation target, not just `imeVisible`: while the
@@ -841,8 +891,11 @@ internal fun TypeLauncherApp(
         // Pushed to the ViewModel so the app-list dedupe surfaces the docked
         // apps while the dock is gone, and passed straight to HomeScreen so it
         // yields promptly.
+        // A side-column dock (Right / BothSides) takes no height, so it never
+        // has to yield to the keyboard.
         val dockSuppressedByKeyboard = keyboardShowingOrAnimatingIn &&
-            homeLandscapeTier == HomeLandscapeTier.DockNoKeyboard
+            homeLandscapeTier == HomeLandscapeTier.DockNoKeyboard &&
+            state.landscapeDockPosition == LandscapeDockPosition.Bottom
         LaunchedEffect(dockSuppressedByKeyboard) {
             onDockSuppressedByKeyboardChanged(dockSuppressedByKeyboard)
         }
@@ -900,17 +953,33 @@ internal fun TypeLauncherApp(
             }
             searchDockRevealReservationPinned = false
         }
-        val effectiveKeyboardReservationDp = if (searchDockRevealReservationPinned) {
-            searchDockRevealPinnedReservationDp
-        } else {
-            unpinnedKeyboardReservationDp
+        // --- Home drag: pin the keyboard reservation while a drag is in flight. ---
+        // Starting any drag (dock occupant, folder member, or app-list item)
+        // dismisses the soft keyboard so the dock and its bottom edge drop bar
+        // have clear room, while pinning the reservation keeps the dock and
+        // app list from jumping out from under the finger mid-drag. The pin
+        // releases as soon as the drag ends so the layout settles cleanly into
+        // the freed space.
+        val effectiveKeyboardReservationDp = when {
+            searchDockRevealReservationPinned -> searchDockRevealPinnedReservationDp
+            homeDragReservationPinned -> homeDragPinnedReservationDp
+            else -> unpinnedKeyboardReservationDp
         }
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize(),
             ) {
-                if (state.isSettingsOpen) {
+                // Settings opens over the launcher and closes back to it with the
+                // short slide and fade, a back swipe drawing the close as it moves.
+                PageHost(
+                    page = state.isSettingsOpen,
+                    depth = { settingsShown -> if (settingsShown) 1 else 0 },
+                    backTo = if (state.isSettingsOpen) false else null,
+                    onBack = { onCloseSettings() },
+                    contentKey = { settingsShown -> if (settingsShown) "settings" else "launcher" },
+                ) { settingsShown ->
+                if (settingsShown) {
                     SettingsScreen(
                         state = state,
                         innerPadding = innerPadding,
@@ -919,10 +988,23 @@ internal fun TypeLauncherApp(
                         onDockEnabledChanged = onDockEnabledChanged,
                         onAppListLayoutChanged = onAppListLayoutChanged,
                         onDockLayoutChanged = onDockLayoutChanged,
+                        onDockPlacementChanged = onDockPlacementChanged,
+                        onLandscapeDockPositionChanged = onLandscapeDockPositionChanged,
                         onDockVisibleIconCountChanged = onDockVisibleIconCountChanged,
                         onWorkDockEnabledChanged = onWorkDockEnabledChanged,
                         onAppListSortOrderChanged = onAppListSortOrderChanged,
+                        onLetterStripEnabledChanged = onLetterStripEnabledChanged,
+                        onAppFoldersEnabledChanged = onAppFoldersEnabledChanged,
+                        onAiSortEnabledChanged = onAiSortEnabledChanged,
+                        onResortAppsWithAi = onResortAppsWithAi,
+                        playSortActions = playSortActions,
+                        onRestoreAppFolders = onRestoreAppFolders,
+                        onNewAppFolder = onNewAppFolder,
+                        onEditAppFolder = onEditAppFolder,
+                        onDeleteAppFolder = onDeleteAppFolder,
+                        onMergeAppFolder = onMergeAppFolder,
                         onKeyboardAutoShownChanged = onKeyboardAutoShownChanged,
+                        onSearchBarPositionChanged = onSearchBarPositionChanged,
                         onWallpaperShownChanged = onWallpaperShownChanged,
                         onChangeWallpaper = onChangeWallpaper,
                         onHomeWidgetsShownChanged = onHomeWidgetsShownChanged,
@@ -932,6 +1014,7 @@ internal fun TypeLauncherApp(
                         onAgendaEnabledChanged = onAgendaEnabledChanged,
                         onContactSearchEnabledChanged = onContactSearchEnabledChanged,
                         onCalendarSearchEnabledChanged = onCalendarSearchEnabledChanged,
+                        onTellyportEnabledChanged = onTellyportEnabledChanged,
                         onKioskDimWhenIdleChanged = onKioskDimWhenIdleChanged,
                         onKioskBlankAtNightChanged = onKioskBlankAtNightChanged,
                         onKioskBlankWhenIdleChanged = onKioskBlankWhenIdleChanged,
@@ -951,7 +1034,16 @@ internal fun TypeLauncherApp(
                         showCrashBanner = state.isCrashBannerVisible,
                         onShareCrash = startCrashReport,
                         onDismissCrash = onDismissCrashBanner,
+                        onDismissTellyportCard = onDismissTellyportCard,
+                        settingsPlace = settingsPlace,
                     )
+                } else if (state.isKioskActive && !LocalPageOnTop.current) {
+                    // Beneath Settings (the slide, or a back swipe the user may
+                    // still cancel) the kiosk display is a plain black page: it
+                    // hides the bars, holds the screen on, sets the brightness and
+                    // shows over the lock screen, all for the window Settings is
+                    // still using, so it starts once it is on top.
+                    Box(Modifier.fillMaxSize().background(Color.Black))
                 } else if (state.isKioskActive) {
                     KioskScreen(
                         widgetIds = state.homeWidgetIds,
@@ -1098,6 +1190,7 @@ internal fun TypeLauncherApp(
                                 dockSuppressedByKeyboard = dockSuppressedByKeyboard,
                                 searchPlaceholderSuffix = searchPlaceholderSuffix,
                                 keyboardShowRequests = keyboardShowRequests,
+                                homeReturnEvents = homeReturnEvents,
                                 appWidgetHost = appWidgetHost,
                                 appWidgetManager = appWidgetManager,
                                 onStartEditingHomeWidgets = onEditHomeWidgets,
@@ -1147,6 +1240,18 @@ internal fun TypeLauncherApp(
                                 onUninstallApp = onUninstallApp,
                                 onDismissRecent = onDismissRecent,
                                 onOpenSettings = onOpenSettings,
+                                onAppFoldersEnabledChanged = onAppFoldersEnabledChanged,
+                                onDismissAppFoldersOffer = onDismissAppFoldersOffer,
+                                onMoveAppToFolder = onMoveAppToFolder,
+                                onCreateAppFolder = onCreateAppFolder,
+                                onEditAppFolder = onEditAppFolder,
+                                onDeleteAppFolder = onDeleteAppFolder,
+                                onMergeAppFolder = onMergeAppFolder,
+                                onAiSortEnabledChanged = onAiSortEnabledChanged,
+                                onDismissAiSortOffer = onDismissAiSortOffer,
+                                playSortActions = playSortActions,
+                                onAcceptGridOffer = onAcceptGridOffer,
+                                onDismissGridOffer = onDismissGridOffer,
                                 onOpenContact = onOpenContact,
                                 onToggleStarred = onToggleStarred,
                                 onContactLongPress = onContactLongPress,
@@ -1169,6 +1274,19 @@ internal fun TypeLauncherApp(
                                         searchDockRevealReservationPinned = true
                                     }
                                     searchDockRevealActive = active
+                                },
+                                onHomeDragActiveChanged = { active ->
+                                    if (active) {
+                                        if (!homeDragReservationPinned) {
+                                            homeDragPinnedReservationDp = currentUnpinnedReservationDp
+                                            homeDragReservationPinned = true
+                                        }
+                                        if (currentUnpinnedReservationDp > 0.dp && !searchDockRevealActive) {
+                                            keyboardSeenThisHomePresence = true
+                                        }
+                                    } else {
+                                        homeDragReservationPinned = false
+                                    }
                                 },
                                 onRequestShowKeyboard = onRequestShowKeyboard,
                             )
@@ -1233,6 +1351,7 @@ internal fun TypeLauncherApp(
                             )
                         }
                     }
+                }
                 }
             }
         }
@@ -1345,6 +1464,8 @@ private fun rememberHomeLandscapeUi(state: LauncherUiState): HomeLandscapeUi {
         state.workDockPositions,
         state.keyboardReservation,
         state.dockLayout,
+        state.landscapeDockPosition,
+        state.isKeyboardFloating,
         state.appListLayout,
         density.fontScale,
     ) {
@@ -1368,6 +1489,8 @@ private fun rememberHomeLandscapeUi(state: LauncherUiState): HomeLandscapeUi {
             keyboardReservation = state.keyboardReservation,
             reservationFingerprint = fingerprint,
             dockLayout = state.dockLayout,
+            landscapeDockPosition = state.landscapeDockPosition,
+            isKeyboardFloating = state.isKeyboardFloating,
             appListLayout = state.appListLayout,
             fontScale = density.fontScale,
             verticalSystemBarsPx = verticalSystemBarsPx,
@@ -2565,3 +2688,88 @@ internal fun resolveLauncherGestureOwner(
         else -> LauncherGestureOwner.Undecided
     }
 }
+
+@Composable
+internal fun PersistSettledKeyboardGeometry(
+    imeVisible: Boolean,
+    imeBottomPx: Int,
+    imeTargetBottomPx: Int,
+    currentConfigFingerprint: KeyboardReservationConfig,
+    currentReservation: KeyboardReservation,
+    isWindowFocused: Boolean,
+    lifecycleState: Lifecycle.State,
+    onKeyboardReservationChanged: (KeyboardReservation) -> Unit,
+    onKeyboardFloatingChanged: (Boolean) -> Unit,
+) {
+    // Only trust IME insets while this window is actually focused and resumed.
+    // When the user launches an app while the keyboard is still opening, Android
+    // stops delivering inset updates to the stopped launcher window, leaving
+    // `imeVisible` frozen at `true` with `0px` or a mid-animation height. If
+    // the debounce timers kept running in the background they would persist
+    // `isKeyboardFloating = true` or shrink the cached reservation to that
+    // partial height, forcing the next Home return to paint without its
+    // reserved keyboard space and jump once the keyboard opens.
+    val isImeObservationActive = isWindowFocused && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    // Held by `rememberUpdatedState` so the LaunchedEffects below — whose
+    // keys deliberately exclude `currentReservation` to avoid re-launching
+    // every time the persistence callback fires back into state — still read
+    // the freshest value when their `delay` resumes.
+    val latestReservation by rememberUpdatedState(currentReservation)
+    val latestOnReservationChanged by rememberUpdatedState(onKeyboardReservationChanged)
+    val latestOnFloatingChanged by rememberUpdatedState(onKeyboardFloatingChanged)
+    val navBottomPx = currentConfigFingerprint.navBottomPx
+
+    // Persist the keyboard's settled height, keyed on the *visible* IME
+    // bottom inset (`WindowInsets.ime`) rather than its animation target.
+    // A multi-stage open — the suggestion strip animating in then
+    // collapsing — makes `imeAnimationTarget` momentarily aim above the
+    // height the keyboard ultimately rests at. The previous target-keyed
+    // growth path debounced that target, but a target that holds steady
+    // above the settled height for the whole open animation (longer than
+    // the debounce) was persisted anyway, then adopted grow-biased into
+    // `entryKeyboardBottomPx` — floating the dock ~30dp above the keyboard
+    // for the rest of the entry on a quick carousel swipe-back. The
+    // visible inset only passes through that peak for a frame or two before
+    // settling, so each climbing/peaking value re-keys this effect and
+    // cancels the pending delay; only a height the keyboard actually holds
+    // still at survives the debounce. `imeVisible` is required so the
+    // reading is ground-truthed, not a still-settling target. Shrinks wait
+    // [IME_SHRINK_DEBOUNCE_MS] longer than growths so a transient inset dip
+    // during an IME layout swap cannot pull the reservation down before the
+    // keyboard settles back.
+    LaunchedEffect(imeBottomPx, imeVisible, currentConfigFingerprint, isImeObservationActive) {
+        if (!isImeObservationActive) return@LaunchedEffect
+        if (!imeVisible) return@LaunchedEffect
+        if (imeBottomPx <= navBottomPx) return@LaunchedEffect
+        val sameConfig = latestReservation.configFingerprint == currentConfigFingerprint
+        val shrinking = sameConfig && imeBottomPx < latestReservation.bottomPx
+        delay(if (shrinking) IME_SHRINK_DEBOUNCE_MS else IME_GROWTH_DEBOUNCE_MS)
+        resolveKeyboardReservation(
+            settledImeBottomPx = imeBottomPx,
+            config = currentConfigFingerprint,
+            current = latestReservation,
+        )?.let(latestOnReservationChanged)
+    }
+
+    // Remember whether the keyboard, once settled, takes any screen space.
+    // A floating keyboard (e.g. Gboard's floating mode) reports itself
+    // visible with no inset; the reservation path above ignores it, so
+    // without this the last docked height would keep hiding the landscape
+    // search box and reserving room nothing fills. Debounced like a shrink
+    // so a docked keyboard's first open frames (inset still 0) can't flip
+    // it; `observeKeyboardFloating` also requires the animation target to
+    // stay low. A keyboard that doesn't report itself visible while
+    // floating simply never records it.
+    LaunchedEffect(imeBottomPx, imeTargetBottomPx, imeVisible, navBottomPx, isImeObservationActive) {
+        if (!isImeObservationActive) return@LaunchedEffect
+        val floating = observeKeyboardFloating(
+            imeVisible = imeVisible,
+            imeBottomPx = imeBottomPx,
+            imeTargetBottomPx = imeTargetBottomPx,
+            navBottomPx = navBottomPx,
+        ) ?: return@LaunchedEffect
+        delay(IME_SHRINK_DEBOUNCE_MS)
+        latestOnFloatingChanged(floating)
+    }
+}
+

@@ -244,4 +244,27 @@ class LauncherQueryMatchTest {
         assertEquals(LauncherMatchTier.Prefix, "Work Workplace".launcherMatchTier("work"))
         assertEquals(LauncherMatchTier.Anchored, "Work Workplace".launcherMatchTier("workp"))
     }
+
+    @Test
+    fun accentsDoNotStopAMatch() {
+        assertEquals(LauncherMatchTier.Prefix, "Pokémon GO".launcherMatchTier("pokemon"))
+        assertEquals(LauncherMatchTier.Prefix, "Pokemon".launcherMatchTier("poké"))
+        assertEquals(LauncherMatchTier.Prefix, "Élysée".launcherMatchTier("ely"))
+        assertEquals(LauncherMatchTier.Anchored, "Mon Énergie".launcherMatchTier("me"))
+        assertEquals(LauncherMatchTier.Prefix, "Việt Nam".launcherMatchTier("viet"))
+        assertEquals(null, "Pokémon".launcherMatchTier("pokimon"))
+        assertTrue(folderNameMatches("Santé & sport", "sante"))
+        // The letters marked are the real name's own.
+        assertEquals(listOf(0, 1, 2, 3), launcherMatchHighlightIndices("Café Ünal", "cafe"))
+        assertEquals(listOf(0, 5), launcherMatchHighlightIndices("Café Ünal", "cu"))
+    }
+
+    @Test
+    fun onlyAccentsAreDropped() {
+        val plain = "Gmail"
+        assertTrue(plain.withoutAccents() === plain)
+        // Letters of their own, and Japanese voiced kana, aren't accented ones.
+        assertEquals("Smørrebrød łódź ガス".length, "Smørrebrød łódź ガス".withoutAccents().length)
+        assertEquals("Smørrebrød łodz ガス", "Smørrebrød łódź ガス".withoutAccents())
+    }
 }

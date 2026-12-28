@@ -20,70 +20,11 @@
   - **Distribute the row's actual pixel width across N cells the way `Adaptive` does.** A custom `Layout` (or a `Row` with `weight(1f)` per cell, modulo wrapping) would give each cell `(rowPx - spacingPx*(N-1)) / N` and centre the AppIcon inside it. That removes the rounding accumulation entirely at any density — at the cost of dropping the FlowRow primitive and re-implementing the wrap and drag-reorder slot-centre tracking against the new layout.
   - If neither path reclaims the dp, leave the slack in place — the visual delta (43 → 42 dp on six slots) is invisible and the trade is correctness for 1 dp.
 
-- [ ] **A tap can fire on Home from the tail of the system's home gesture.** In a
-      user bug report, three of four returns to Home ended with an app launching
-      straight back 21 ms, 33 ms and 611 ms after
-      `MainActivity.onWindowFocusChanged hasFocus=true`. The first two are far too
-      fast to be a deliberate tap, and no `launchActiveApp` line precedes any of
-      them — so they arrived through an app row or dock icon's `onClick`, not
-      through Enter (which, on an empty query, opens settings anyway). The read:
-      the finger lift that ends the swipe-up-to-home gesture reaches the launcher
-      once its window is touchable, and whatever icon sits under it launches.
-      When that icon is the app the user just left, the swipe reads as having
-      done nothing.
-
-      There is no guard today. `MainActivity` does not override
-      `dispatchTouchEvent`, does not read the `gesture_nav_contract_v1` extra the
-      system puts on the home intent, and the rows are plain `clickable`s that
-      fire on the first `ACTION_UP` they see. Fix shape: record the uptime when
-      the window gains focus (`hasSeenInitialWindowFocus` is already there to
-      hang it off) and drop any gesture whose `ACTION_DOWN` predates it. Reject
-      on the down rather than the up, so no gesture is left half-consumed, and
-      keep the predicate a pure function so it is unit-testable without a device.
-
-      Not reproduced on a device yet, and that gap matters: whether the stray
-      input is a stale `ACTION_UP` or a fresh down/up pair delivered after the
-      transition hands the window over decides whether the guard also needs a
-      short grace window for a down landing in the same frame as focus.
-
-      Has not recurred since the foreground icon warm-up was removed, including
-      under deliberate stress-testing of swipes and transitions. The fastest
-      focus-to-launch gap in that run was 391 ms, against 20 ms on the build
-      before it. A starved transition would explain both this and a home swipe
-      that appears to do nothing, so the warm-up is the suspected cause of both.
-      Kept open: one run is not proof.
-
-      **Tried once and reverted** (PR #729, merged 27aed278, reverted 2026-09-06).
-      A `dispatchTouchEvent` guard shipped and the maintainer hit a regression the
-      same day: a dock icon tapped quickly after entering Home — while the
-      keyboard was still animating — did nothing. Cause: the guard had two
-      rules, and the second had no time bound. Touch is not gated on window
-      focus, so a press can be dispatched before `onWindowFocusChanged` runs;
-      to cover that, an armed guard swallowed any gesture arriving *before*
-      focus, limited to one gesture but not limited in time. Window focus does
-      not arrive until the home transition completes, which is the same span as
-      the keyboard animation — so a deliberate early tap fell inside it and was
-      dropped silently. The 50 ms timing window was not the problem and is
-      imperceptible; the unbounded pre-focus rule was.
-
-      What a second attempt should keep: arm on the launcher entry intent
-      (`Intent.isLauncherEntryIntent()`), not on the lifecycle — four review
-      rounds each found a hole in a lifecycle proxy, and the entry intent is
-      what they were all standing in for. Judge on `ACTION_DOWN`, never the
-      release, and swallow the whole gesture once its press is rejected.
-      What it must not repeat: any rule that swallows a press with no time
-      bound. Bounding the pre-focus case to the same grace window measured from
-      the entry (`downTime < entry + grace`, focus or no focus) keeps the stale
-      press — whose `downTime` predates the entry — and stops eating taps that
-      arrive later. That is the narrowest version of the fix and is what to
-      build if the bug is ever seen again.
-
-      **Confirm the bug exists before rebuilding anything.** It has still never
-      been reproduced on a device, it has not recurred since the foreground icon
-      warm-up was removed, and the reverted guard cost a real tap to defend
-      against it. The evidence to collect first is a debug log showing a launch
-      shortly after `onWindowFocusChanged hasFocus=true` with no `launchActiveApp`
-      line before it.
+- [x] **Launch straight after returning Home: not a bug** (maintainer, 2026-12-21). One bug
+      report showed apps opening 21 ms to 611 ms after Home gained focus, read at the time as
+      the home gesture's tail tapping an icon. The maintainer doesn't see it and puts it down to
+      tapping quickly. A guard was tried once and reverted (PR #729) because it dropped real
+      quick taps, so don't add one again without a reproduction on a device.
 
 - Revisit two carousel-gesture hardening items if either becomes user-visible. Both currently sit at "theoretical bug, no real trigger today, defensive fix introduces complexity worse than the symptom." Revisit if telemetry / bug reports show the trigger actually firing, or if a future code path (async widget reload, programmatic agenda toggle, dispatch path that returns early) makes either reachable.
 
@@ -108,6 +49,24 @@
   3. **Searchable app shortcuts** (deferred by the maintainer, 2026-10-06; proposal: up to three matches below app results, above contacts, Enter opens one only when no app matches). Typing "incog" offers Chrome's "New Incognito tab". Indexes every app's shortcuts, so it leans on step 2's cache; ranks below app matches.
 - **Launcher-owned web links** — considered and dropped (maintainer, 2026-10-18). A browser's Install / Add to Home screen already puts pages in the app list as pinned shortcuts, so a separate Share → "Add to app list" entry type (and its favicon follow-up) isn't needed. The prototype is closed PR #779, if it's ever revisited.
 
+- **App-list folders** (maintainer, 2026-11-19). Each step its own PR:
+  1. **Folders from manifest categories, with manual filing** (shipped). The Settings switch, the one-time Home offer, "Move to folder", and folders that open in place.
+  2. **Sort the rest with on-device AI** (shipped). Gemini Nano through ML Kit's Prompt API, opt-in, offered where AICore is installed, with progress in Settings and in the Other folder and a one-time offer at the top of Other. See `SPEC.md`.
+  3. **Measure AI sorting on a device.** A debug-only screen that runs the classifier over about 200 popular apps with known folders and reports how many it got right, and which it got wrong, so the prompt can be tuned. Not measured yet: nothing here can run Gemini Nano.
+  4. **Category icons for folders** (shipped; maintainer chose mock A, 2026-11-19, then style B: no tile, large monochrome glyph): a Material Symbol in place of the 2×2 preview, in an app icon's box in every list style.
+  5. **Close button at the end of an open folder** (shipped, maintainer, 2026-11-19): a ✕ item at the list's visual bottom, as dock folders have, in place of the header's.
+  6. **Custom folders and icons** (shipped, maintainer, 2026-11-19): "New folder" in "Move to folder", with a name and an icon from a set of Material Symbols; long-press a folder to edit (the user's own) or delete it (any but Other); Settings restores deleted built-ins.
+  6a. **AI sorts into the folders in use** (shipped, maintainer, 2026-11-19): the prompt lists the active folders, the user's own by name, and drops deleted ones, with a re-sort when the set changes. New built-ins: Food, Government, Internet, Kids, Music and Photos (both out of Media), Pets & animals, Sports, Transport (maps, transit, rideshare; Travel keeps flights and hotels) and Weather. Waze and Netflix's games (`com.netflix.NGP.*`) are filed by a fixed rule, and Red Dead Redemption is an example game.
+  6b. **Merge folders** (shipped, maintainer, 2026-11-19: "create a few too many and let users choose which ones to keep"): "Merge into…" on a folder's long press files its apps into the chosen folder and deletes it.
+  7. **Search matches folder names** (shipped, maintainer, 2026-11-19): typing a folder's name shows the folder above the results and its apps after the name matches; tapping it opens it.
+  8. **Sorting without on-device AI** (maintainer, 2026-11-19, for lower-end phones): a built-in table of well-known apps, publisher prefixes and name words placed ahead of the AI, and package-word guesses as the last resort (shipped). Next, if needed: a small text-embedding model to match apps to folders, the user's own included, on phones without AICore.
+  9. **Edit folders in Settings** (shipped, maintainer, 2026-11-19): an "Edit folders" button under "Group apps into folders".
+  10. **Search by folder name with folders off** (shipped, maintainer, 2026-11-19): each app's folder name as text that search matches, whether or not the list shows folders.
+  11. **To consider: every Material Symbol as a folder icon** (maintainer, 2026-11-21). The picker offers 51. Material Symbols 0.49.0 has 3,944 per style; one style's path data is 1.6 MB raw, about 580 KB compressed. Ship them as a data file read in the background when the picker opens, never as Compose code (the old `material-icons-extended` made the debug APK 76 MB; see *Dependency updates*). The picker needs search, prefilled with the folder name's first word and editable (maintainer). Material's metadata has English names and tags to search on. The 51 built-ins are already Material Symbols Outlined at weight 400, the same set, so they stay as they are. Apache 2.0, already credited. Mock the picker first.
+  12. **Google Play catalog as test data** (maintainer, 2026-11-21/22). `scripts/play-catalog/crawl.py` and the "Google Play catalog" workflow build it from Google Play's public pages only (not Aptoide: its terms forbid automated access; maintainer: "stay with just play"), seeded by country, skipping games. The full catalog is `src/test/resources/play-catalog.tsv`, which `CatalogRulesTest` checks the rules against, with `catalog-rule-exceptions.tsv` for deliberate differences; the app ships only the apps the rules leave out. The first crawl ran out of new apps at 15,483, 6,744 of them not in the test catalog yet, and it now runs twice a week for new ones; merge the artifact into the test catalog, run the tests, and copy the regenerated `app/build/play_catalog.tsv` into assets. Draw new rules from its disagreements and unplaced apps.
+  13. **Check guessed folders** (shipped, maintainer chose mock A, 2026-11-21): a note atop the list opens the review sheet for apps placed only by a guess. Still open: a "Looks right" for apps left as they are, so they count as the user's own filing too.
+  14. **Apps in more than one folder?** (maintainer, 2026-11-21, about Teams). "Could go either way" covers it for now. Showing an app in two folders would need search to list it once, moves to say which copy, and folder counts to change.
+
 - **Kiosk mode follow-ups.** The widget-only, screen-on-while-plugged-in display shipped; still to come, each its own PR:
   1. **Show over the lock screen** — shipped. Still open: a device check that the display comes back over the lock screen after the power button, that the hold brings up the unlock prompt and shows Home only on success, and that a widget tapped while locked asks to unlock before opening its app. Kiosk mode's switch needs no lock-screen subtitle (maintainer, 2026-10-10).
   2. **Dim until someone is nearby** — shipped as "Wake up using camera". Still open:
@@ -123,6 +82,7 @@
      - **OLED-only burn-in ideas, not needed on LCD:** a pure-black kiosk background in dark theme (the dark theme's near-black still lights OLED pixels faintly), hiding or dimming the wallpaper, blanking for a second every minute (removes only ~1/60 of on-time).
   3. **Kiosk lock** — "Lock screen automatically", a switch under kiosk mode, off by default (maintainer, 2026-10-17, replacing 2026-10-16's lock built into kiosk mode itself; see `SPEC.md`). Still open:
      - **Device check: the relock comes straight back on.** Locking turns the screen off, and two things bring the display back over the lock: a brief wake lock that wakes the device on acquire ("kiosk lock: screen back on=true" in the debug log), and `KioskWakeActivity`, a transparent activity with `showWhenLocked` + `turnScreenOn` that finishes once its window is laid out ("kiosk lock: wake activity up"; "never drew" if it gave up after a second, when the screen likely stayed off). Newer releases honor the wake lock's `ACQUIRE_CAUSES_WAKEUP` only with `TURN_SCREEN_ON`, which a launcher may not be granted (Codex on PR #814), so the activity is the one expected to work everywhere. `MainActivity` itself can't do it: an activity's `turnScreenOn` applies only as it resumes, and it is `singleTask` and already in front (Codex on PR #786). Check that the screen comes back with no flicker of the activity, and that Android lets the home app start it as the screen goes off.
+     - **Device check: why the lock didn't hold** on the Lenovo tablet (bug report, 2026-12-26: unlocked under the display, cause not in the log). The display now locks again within a minute; the bug report's "Kiosk lock" section says which lock was lost: "display showing: Locked" followed by "found unlocked" is one Android dropped.
      - **Device check: the grant screen, the lock on screen off, and the unlock stepping out**, by the hold and by anything else (a fingerprint after the device's own lock, say). Also that the PIN, pattern or password is what the next unlock asks for.
      - **Widgets over the lock screen stay live** (see *Lock screen automatically*). The old Secure kiosk plan made them inert while locked, with any touch only asking for an unlock. Say if a widget that acts in place (a toggle) shouldn't work from the lock screen.
   4. **Device checks for the shipped part:** the screen staying on across a battery-protection charging pause, the immersive bars, and the hold over a widget that has its own long-press, on a real device. Also the one-second hold, its few millimeters of give and its taking any finger, on a wall tablet (the first-finger, tap-slop hold read as "long pressing often does nothing", 2026-10-16), and that a device whose screen goes off on the stepped-out Home wakes to the display over the lock screen.
@@ -138,6 +98,75 @@
   - A first cut of the widget pages showing Home's icon bar for the pressed widget is parked on `claude/widget-page-icon-bar` (WIP, tests not updated), waiting on this decision.
 
 ### Decisions needing review
+
+- [ ] **Tellyport card in Settings, not Home** (2026-12-24): the card offering "Open
+      apps with Tellyport" sits with Settings' other cards rather than on Home, which
+      has none, and shows whenever Tellyport is installed and the setting is off:
+      Tellyport only shares which apps it has a profile for once its permission is
+      granted. English-only until approved.
+
+- [ ] **Settings in sections** (2026-12-16): kept the existing row labels
+      inside the new sections ("App list/grid style", "Dock style",
+      "Landscape dock") so their translations stand, rather than shortening
+      them to "Style" and "In landscape" as in the mock. The new section,
+      Folders and On/Off strings are English-only until approved. The
+      Folders and Kiosk mode pages use Licenses' header (title, Back button
+      on the right) rather than a back arrow. "Hidden apps" became a row
+      with a chevron, without a count.
+
+- [ ] **Settings search** (2026-12-16): "Set as default launcher" is gone
+      once Type Launcher is the default, rather than showing disabled as
+      "Already default launcher". The other words search knows for each
+      setting ("night mode" for Theme) are my guesses, English-only until
+      approved. No result count above the list, and the empty state is just
+      "No settings match …", without the mock's suggestion line.
+
+- [ ] **New built-in folders** (2026-11-19): from the maintainer's list,
+      added Food, Government, Internet, Kids, Music, Pets & animals, Photos,
+      Sports, and (asked for outright) Transport and Weather. Guessed the
+      split: Transport takes maps, navigation, transit, rideshare, parking
+      and cars; Travel keeps flights, airports, hotels, booking and car
+      rental. Insurance went into Finance's description, kids' learning into
+      Kids, browsers from Tools into Internet, and groceries and food
+      delivery from Shopping into Food.
+
+- [ ] **Custom folder details** (2026-11-19): guessed that "New folder" lives
+      in "Move to folder" and editing and deleting on a folder's long press;
+      that built-in folders can be deleted but not renamed; that a deleted
+      folder's apps are sorted again (the AI, else the manifest, else Other);
+      that user and built-in folders sort together alphabetically; and that
+      Settings' "Restore deleted folders" brings back the built-ins.
+
+- [ ] **Grid offer details** (2026-11-19): the maintainer asked for a banner
+      like the folders one suggesting the grid, "maybe name below". Guessed:
+      "Show apps in a grid?" with "Show grid" (switching to Name below) and
+      "Not now"; shown only while the style is still Name beside, after the
+      folders offer, and retired for good by either answer or by choosing any
+      style in Settings.
+- [ ] **App-list folder details** (2026-11-19), guessed while building step 1
+      of *App-list folders*:
+      - A folder needs two apps, unless the user filed an app there; a lone
+        app in a category goes in Other instead.
+      - When Other would be the only folder, it is dropped and its apps stay
+        loose.
+      - Folders sit at the list's visual top, in a fixed alphabetical (English)
+        order with Other last, rather than mixed in by name or usage.
+      - Audio, video and image apps share Media; maps go in Travel; the
+        manifest's accessibility category maps to no folder.
+      - "Not now" on the Home offer retires it for good, like "Turn on".
+      - The open-folder header uses the dock folder's close (✕) icon and
+        "Close folder" label rather than a back arrow.
+- [ ] **A name sort keeps its order in cramped landscape while the letter strip
+      is on** (2026-10-29). The cramped Compact layout (no search box, no dock)
+      sorts by usage, most-used at the bottom, whatever "Sort apps by" says;
+      with "Letter strip" on and a name sort, it now keeps the name order so
+      the strip shows there, where it is most useful. **Alternative:** keep
+      the usage override in Compact too, so the strip disappears there.
+      **Reversible** in `effectiveAppListSortOrder`.
+- [ ] **"Letter strip" stays settable under a usage sort** (2026-10-29), with
+      the line "When sorted by name" beneath it, rather than graying it out.
+      **Alternative:** disable the switch until "Sort apps by" is a name
+      order. **Reversible** in the Settings row.
 
 - [ ] **Kept Material Icons in the Licenses page after vendoring them**
       (autopilot, 2026-09-05, from a review finding on PR #730). Dropping
@@ -155,6 +184,16 @@
       this is a licensing judgment, not an engineering one, and it is theirs.
 
 ## CI
+
+- [x] **Intermittent: `MainActivityRobolectricScreenshotTest.workDockCard_expandsToSecondRowWhenWorkAppsExceedOneRow`**
+      failed once locally (2026-11-21) with "performMeasureAndLayout called during measure layout",
+      then passed on a re-run, with and without that day's rules changes. Same root cause as the
+      recurrence below: `AppIconLoader`, `LauncherAppWidgetHost`, `TypeLauncherApp.appScope`, and
+      Compose-hosted effects (`WidgetsScreen`, `WallpaperBackdrop`, `HomeScreen`,
+      `ContactActionsSheet`, `ContactPhotoLoader`, `BugReport`) still dispatched onto real worker
+      threads, which resumed `createAndroidComposeRule`'s `UnconfinedTestDispatcher` inline off the
+      main thread mid-measure. All now route through `LauncherDispatchers` and all Compose
+      screenshot suites share `MainLooperIoDispatcherRule`.
 
 - [ ] **Check `AGENTS.md` < 24,000 bytes in CI** (as mikelward/stopdash#932 plans): add
       `test "$(wc -c < AGENTS.md)" -lt 24000` to `.github/workflows/ci.yml` on the
@@ -251,6 +290,32 @@
   what dispatches it — the class is the unit that flakes, never a single
   method, which points at state carried between tests rather than at any
   one test's own setup.
+
+  Seen again (2026-10-25, locally): `homeWithOpenDockFolder_rendersFolderInDockFootprint`
+  failed with `performMeasureAndLayout called during measure layout` during
+  input dispatch in a full `./gradlew test`, then passed twice alone and in a
+  full run of the class.
+
+  **Root cause of the recurrence found and fixed (2026-12-11).** Seen again
+  twice on PR #925 (`screenshot_appListIconOnly_overflowingGrid` failing with
+  `performMeasureAndLayout called during measure layout` inside top-level
+  `Choreographer.doFrame -> AndroidComposeView.onMeasure -> MeasureAndLayoutDelegate.measureOnly`).
+  Only `MainActivity`, `LauncherViewModel`, and `PinShortcutActivity` had been
+  wired through `LauncherDispatchers`; `AppIconLoader` (`loaderScope` +
+  `performLoad`), `LauncherAppWidgetHost` (`widget-size-cache-load` thread),
+  `TypeLauncherApp.appScope`, `WidgetsScreen`, `WallpaperBackdrop`,
+  `HomeScreen` (Settings wallpaper check), `ContactPhotoLoader`,
+  `ContactActionsSheet`, and `BugReport` still used hardcoded
+  `Dispatchers.IO`, `Dispatchers.Default`, or raw threads. Because
+  `createAndroidComposeRule` uses `UnconfinedTestDispatcher`, completing a
+  suspension on a real worker thread resumed `LaunchedEffect` / `produceState`
+  inline on that worker thread, mutating Compose state and re-entering layout
+  concurrently with the main thread's `onMeasure` — and `AppIconLoader`'s
+  singleton `loaderScope` outlived the test into the next. All of those paths
+  now route through `LauncherDispatchers`, `MainLooperIoDispatcherRule` cancels
+  leftover `AppIconLoader` / `appScope` work on teardown and is shared across
+  every Compose screenshot suite, and `LauncherDispatchersConfinementTest`
+  guards the wiring.
 
 - **Reconcile the docs-lane classifier with the release-notes-skip classifier
   for `PRIVACY.md`, and reconsider forcing it onto the code lane at all.**
@@ -490,17 +555,35 @@
 
 ## Layout, caching, rendering, and recomposition follow-ups
 
-- [ ] **The work dock sometimes appears about a second late, then pops in.**
-      Reported from a device (2026-10-17); when it happens is not yet known
-      (right after unpausing the work profile, or on returning Home with it
-      already on). The dock renders only while `isWorkProfileActive`, which
-      needs a non-quiet work app in `installedApps`, and only a live
-      `loadInstalledApps` can supply one: `AppMetadataStore` saves personal
-      apps only and never `isQuietMode`, so the cached prefill cannot show
-      the work dock. A cold start (or return after process death) therefore
-      waits for the initial full load, and an unpause waits for the
-      `MANAGED_PROFILE_AVAILABLE` reload. Capture a bug report at the moment
-      it happens to tell the two apart before changing either.
+- [ ] **Pick one landscape dock position.** "Landscape dock" ships Bottom,
+      Right and Both sides side by side so each can be tried on a device;
+      keep the winner (or keep the choice) and delete the rest.
+      - [x] Both sides: personal dock left, work dock right, shrunk to fit
+            and wrapped to two columns past the 32dp floor (maintainer's
+            choice 2026-10-29). **Needs a device check** that 36–37dp side
+            icons and their folder previews still read well.
+- [ ] **Landscape search when the keyboard doesn't fit.** The search box
+      hides in phone landscape because the keyboard plus one result row won't
+      fit. An app can't size or place the keyboard (it is the IME's own
+      window; Compose 1.12 also always sets `IME_FLAG_NO_FULLSCREEN`).
+      - [x] Floating keyboards (e.g. Gboard's floating mode) keep the box:
+            detected from a visible IME with no inset. **Needs a device check**
+            that a floating Gboard reports itself visible; if not, nothing
+            changes.
+      - [x] A letter strip that **jumps** the list to a letter
+            (contacts-style fast scroll, maintainer's choice 2026-10-25).
+            Settled 2026-10-29: a "Letter strip" switch, off by default, in
+            portrait and landscape; it shows only under a name sort and never
+            forces one; every letter that has apps, labeled down both sides
+            of the list inside its card. **Needs a device check** that the
+            labels stay legible on a short phone-landscape list.
+      - Not planned for now: allowing fullscreen keyboard mode (needs a View
+        text field; hides live results), or a launcher-drawn keyboard.
+
+- [x] **The work dock sometimes appears about a second late, then pops in.**
+      `AppMetadataStore` now caches work-profile apps by `UserManager` serial
+      with live `isQuietModeEnabled` checks, and `managedProfileReceiver`
+      updates work-app quiet mode on the next frame ahead of the async reload.
 
 - [ ] **The icon-size retirement re-check is still not atomic with the eviction.**
       `onRenderedIconSizes` re-reads the live size tuple inside the dispatcher hop

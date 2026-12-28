@@ -4,6 +4,15 @@ import android.content.Context
 import android.content.SharedPreferences
 import java.util.LinkedHashSet
 
+/**
+ * Row sentinel passed to dock reorder/drop callbacks when an icon is dropped
+ * on a dock card's top edge drop bar to create a new row above the first shown
+ * row (shifting existing rows down). Appending a new row below passes the
+ * rendered row count, which [DockedAppStore.keptRow] maps past the last kept
+ * row.
+ */
+internal const val DOCK_NEW_TOP_ROW = -1
+
 internal class DockedAppStore(
     context: Context,
     preferencesName: String = DEFAULT_PREFERENCES_NAME,
@@ -129,6 +138,20 @@ internal class DockedAppStore(
         }
     }
 
+    /**
+     * The row [move] takes for the [shownRow]th row on screen, where only
+     * [shownIds] are drawn. A row whose every occupant is out of sight (paused
+     * work apps, hidden or uninstalled apps) isn't drawn at all, so the rows
+     * below it sit higher on screen than they're kept. A row past the last one
+     * drawn becomes a new row after every kept one.
+     */
+    fun keptRow(shownRow: Int, shownIds: Set<String>, columnCount: Int): Int = synchronized(lock) {
+        val kept = resolvedDockPositions(dockedIds.toList(), dockPositions, columnCount)
+        val shownRows = kept.filterKeys { it in shownIds }.values.map { it.row }.distinct().sorted()
+        shownRows.getOrNull(shownRow.coerceAtLeast(0))
+            ?: ((kept.values.maxOfOrNull { it.row } ?: -1) + 1)
+    }
+
     fun move(appId: String, row: Int, column: Int, columnCount: Int, sortOrder: AppListSortOrder) =
         synchronized(lock) {
             if (appId !in dockedIds) return@synchronized
@@ -158,6 +181,40 @@ internal class DockedAppStore(
             dockedIds = LinkedHashSet(dockedAppIdsInGridRankOrder(dockedIds.toList(), dockPositions, columns, sortOrder))
             save()
         }
+
+    /**
+     * Move [appId] onto a freshly-inserted row immediately above [beforeRow],
+     * shifting every other kept occupant at `row >= beforeRow` down by one.
+     * Any row left empty by [appId] departing its previous slot is collapsed by
+     * [resolvedDockPositions], matching [move].
+     */
+    fun insertRowAbove(
+        appId: String,
+        beforeRow: Int,
+        column: Int,
+        columnCount: Int,
+        sortOrder: AppListSortOrder,
+    ) = synchronized(lock) {
+        if (appId !in dockedIds) return@synchronized
+        val columns = columnCount.coerceAtLeast(1)
+        val insertRow = beforeRow.coerceAtLeast(0)
+        val targetColumn = column.coerceIn(0, columns - 1)
+        val currentPositions = resolvedDockPositions(dockedIds.toList(), dockPositions, columns)
+        val shifted = LinkedHashMap<String, DockPosition>(currentPositions.size)
+        currentPositions.forEach { (id, position) ->
+            if (id != appId) {
+                shifted[id] = if (position.row >= insertRow) {
+                    DockPosition(position.row + 1, position.column)
+                } else {
+                    position
+                }
+            }
+        }
+        shifted[appId] = DockPosition(insertRow, targetColumn)
+        dockPositions = resolvedDockPositions(dockedIds.toList(), shifted, columns).toMutableMap()
+        dockedIds = LinkedHashSet(dockedAppIdsInGridRankOrder(dockedIds.toList(), dockPositions, columns, sortOrder))
+        save()
+    }
 
     /**
      * Merge two dock occupants into a folder and return the resulting folder id.
@@ -530,6 +587,32 @@ internal class DockSettingsStore(context: Context) {
         }
 
     /**
+     * Where Home's dock sits in portrait (see [DockPlacement]). Stored by name
+     * so an unknown value falls back to [DockPlacement.Bottom], the pre-setting
+     * behavior.
+     */
+    var dockPlacement: DockPlacement
+        get() = sharedPreferences.enumOrDefault(KEY_DOCK_PLACEMENT, DockPlacement.Bottom)
+        set(value) {
+            sharedPreferences.edit()
+                .putString(KEY_DOCK_PLACEMENT, value.name)
+                .apply()
+        }
+
+    /**
+     * Where the dock sits in landscape (see [LandscapeDockPosition]). Stored by
+     * name so an unknown value falls back to [LandscapeDockPosition.Bottom],
+     * the pre-setting behavior.
+     */
+    var landscapeDockPosition: LandscapeDockPosition
+        get() = sharedPreferences.enumOrDefault(KEY_LANDSCAPE_DOCK_POSITION, LandscapeDockPosition.Bottom)
+        set(value) {
+            sharedPreferences.edit()
+                .putString(KEY_LANDSCAPE_DOCK_POSITION, value.name)
+                .apply()
+        }
+
+    /**
      * How every app icon's tile is rendered. [IconTheme.Default] keeps each
      * app's own icon art; [IconTheme.Monochrome] re-renders icons from their
      * app's monochrome themed-icon glyph in theme colors. Stored by name so an
@@ -565,6 +648,58 @@ internal class DockSettingsStore(context: Context) {
         set(value) {
             sharedPreferences.edit()
                 .putBoolean(KEY_KEYBOARD_AUTO_SHOWN, value)
+                .apply()
+        }
+
+    /**
+     * Whether the last settled keyboard floated (took no screen space). A
+     * property of the keyboard app's mode, not of the configuration, so one
+     * flag rather than a per-configuration reservation. Defaults off: a
+     * keyboard is assumed docked until one is seen floating.
+     */
+    var isKeyboardFloating: Boolean
+        get() = sharedPreferences.getBoolean(KEY_KEYBOARD_FLOATING, false)
+        set(value) {
+            sharedPreferences.edit()
+                .putBoolean(KEY_KEYBOARD_FLOATING, value)
+                .apply()
+        }
+
+    /**
+     * Where Home's search bar sits (see [SearchBarPosition]). Stored by name so
+     * an unknown value falls back to [SearchBarPosition.Top], the pre-setting
+     * behavior.
+     */
+    var searchBarPosition: SearchBarPosition
+        get() = sharedPreferences.enumOrDefault(KEY_SEARCH_BAR_POSITION, SearchBarPosition.Top)
+        set(value) {
+            sharedPreferences.edit()
+                .putString(KEY_SEARCH_BAR_POSITION, value.name)
+                .apply()
+        }
+
+    /**
+     * "Letter strip": while the app list sorts by name, a letter strip down each
+     * side of it jumps the list to a letter. Opt-in, so it defaults off.
+     */
+    var isLetterStripEnabled: Boolean
+        get() = sharedPreferences.getBoolean(KEY_LETTER_STRIP, false)
+        set(value) {
+            sharedPreferences.edit()
+                .putBoolean(KEY_LETTER_STRIP, value)
+                .apply()
+        }
+
+    /**
+     * True once the one-time offer on Home to show apps as a grid has been
+     * answered, either way, or the "App list/grid style" setting has been
+     * changed, which answers it too.
+     */
+    var isGridOfferAnswered: Boolean
+        get() = sharedPreferences.getBoolean(KEY_GRID_OFFER_ANSWERED, false)
+        set(value) {
+            sharedPreferences.edit()
+                .putBoolean(KEY_GRID_OFFER_ANSWERED, value)
                 .apply()
         }
 
@@ -805,6 +940,30 @@ internal class DockSettingsStore(context: Context) {
         }
 
     /**
+     * Settings → "Open apps with Tellyport". Off by default;
+     * only in effect while Tellyport's permission is granted too.
+     */
+    var isTellyportEnabled: Boolean
+        get() = sharedPreferences.getBoolean(KEY_TELLYPORT_ENABLED, false)
+        set(value) {
+            sharedPreferences.edit()
+                .putBoolean(KEY_TELLYPORT_ENABLED, value)
+                .apply()
+        }
+
+    /**
+     * Whether the user chose "Not now" on Settings' card offering "Open apps
+     * with Tellyport". The card never comes back; the setting stays in Settings.
+     */
+    var isTellyportCardDismissed: Boolean
+        get() = sharedPreferences.getBoolean(KEY_TELLYPORT_CARD_DISMISSED, false)
+        set(value) {
+            sharedPreferences.edit()
+                .putBoolean(KEY_TELLYPORT_CARD_DISMISSED, value)
+                .apply()
+        }
+
+    /**
      * Settings → "Theme" mode. Defaults to [ThemeMode.System] so the launcher
      * follows the device's night-mode configuration; users can pin to
      * [ThemeMode.Light] or [ThemeMode.Dark] to override the system.
@@ -986,9 +1145,15 @@ internal class DockSettingsStore(context: Context) {
         const val KEY_APP_LIST_ICON_ONLY = "app_list_icon_only"
         const val KEY_APP_LIST_LAYOUT = "app_list_layout"
         const val KEY_DOCK_LAYOUT = "dock_layout"
+        const val KEY_DOCK_PLACEMENT = "dock_placement"
+        const val KEY_LANDSCAPE_DOCK_POSITION = "landscape_dock_position"
         const val KEY_ICON_THEME = "icon_theme"
         const val KEY_APP_LIST_SORT_ORDER = "app_list_sort_order"
+        const val KEY_LETTER_STRIP = "letter_strip"
+        const val KEY_GRID_OFFER_ANSWERED = "grid_offer_answered"
         const val KEY_KEYBOARD_AUTO_SHOWN = "keyboard_auto_shown"
+        const val KEY_SEARCH_BAR_POSITION = "search_bar_position"
+        const val KEY_KEYBOARD_FLOATING = "keyboard_floating"
         const val KEY_SHOW_WALLPAPER = "show_wallpaper"
         const val KEY_SHOW_HOME_WIDGETS = "show_home_widgets"
         const val KEY_KIOSK_MODE = "kiosk_mode"
@@ -1014,6 +1179,8 @@ internal class DockSettingsStore(context: Context) {
         const val KEY_AGENDA_ENABLED = "agenda_enabled"
         const val KEY_CONTACT_SEARCH_ENABLED = "contact_search_enabled"
         const val KEY_CALENDAR_SEARCH_ENABLED = "calendar_search_enabled"
+        const val KEY_TELLYPORT_ENABLED = "tellyport_enabled"
+        const val KEY_TELLYPORT_CARD_DISMISSED = "tellyport_card_dismissed"
         // Legacy "use_default_dialer" may remain on disk after upgrade but is
         // no longer read: a contact's Call action always places the call, and
         // KEY_CALL_METHOD now decides how. Deliberately not migrated — the old

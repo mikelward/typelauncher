@@ -40,11 +40,9 @@ class KioskLightWakeSettingsTest {
                 // A column, as Settings has, so the rows don't sit on top of
                 // each other and a tap lands on the switch it aims at.
                 Column {
-                    HomeWidgetsSettingsRows(
-                        isHomeWidgetsShown = true,
-                        onHomeWidgetsShownChanged = {},
-                        onEditHomeWidgets = {},
+                    KioskSettingsRows(
                         isKioskMode = true,
+                        onKioskModeChanged = {},
                         isKioskWakeOnLight = wakeOnLight,
                         onKioskWakeOnLightChanged = { switchChanges += it },
                         kioskLightWakeLux = 20f,

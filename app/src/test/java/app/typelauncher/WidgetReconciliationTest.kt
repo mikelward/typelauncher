@@ -6,6 +6,8 @@ import app.typelauncher.WidgetProfileKind.OTHER
 import app.typelauncher.WidgetProfileKind.PERSONAL
 import app.typelauncher.WidgetProfileKind.WORK
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -199,5 +201,76 @@ class WidgetReconciliationTest {
         //    reclaimed. 3: unresolved, provider back → offered. 4: personal
         //    record bound work → released, and not also offered.
         assertEquals(SweepDecisions(release = listOf(4), offer = listOf(1, 3), reclaim = listOf(2)), decisions)
+    }
+
+    @Test
+    fun reconcileHostWidgetsDefersOrphanDeletionWhileStrandedWidgetsExist() {
+        // Launcher started after restore before ACTION_APPWIDGET_HOST_RESTORED
+        // arrived: the host already allocated new IDs 1 and 2 while the store
+        // still lists old IDs 10 and 11. Deleting 1 and 2 as orphans would
+        // destroy the newly restored bindings before the broadcast remaps them.
+        val preBroadcast = reconcileHostWidgets(
+            allocatedIds = intArrayOf(1, 2),
+            knownWidgetIds = listOf(10, 11),
+        )
+        assertEquals(emptyList<Int>(), preBroadcast.orphansToDelete)
+        assertEquals(setOf(10, 11), preBroadcast.strandedIds)
+
+        // Once the broadcast remaps 10 -> 1 and 11 -> 2, no widget is stranded
+        // and genuine crash-leaked orphans (99) are deleted normally.
+        val postBroadcast = reconcileHostWidgets(
+            allocatedIds = intArrayOf(1, 2, 99),
+            knownWidgetIds = listOf(1, 2),
+        )
+        assertEquals(listOf(99), postBroadcast.orphansToDelete)
+        assertEquals(emptySet<Int>(), postBroadcast.strandedIds)
+    }
+
+    @Test
+    fun sweepReleasesNothingUntilRestoredIdsAreRenumbered() {
+        // Restored to a new phone: the store still lists old IDs 1 and 10, and
+        // the host's new ID 1 is a different widget that happens to share the
+        // number. Judging it by old 1's record would delete it.
+        val known = listOf(1, 10)
+        val pending = isRestoreRenumberingPending(allocatedIds = intArrayOf(1, 2), knownWidgetIds = known)
+        assertTrue(pending)
+        fun releases(pending: Boolean) = sweepDecisions(
+            candidates = known,
+            strandedWidgetIds = setOf(10),
+            recordProfileKind = { WORK },
+            boundProfileKind = { id -> PERSONAL.takeIf { id == 1 } },
+            workProviderHasReturned = { false },
+            restoreRenumberingPending = pending,
+        ).release
+        assertEquals(emptyList<Int>(), releases(pending))
+
+        // Renumbered, every tracked ID is on the host, and it can be judged.
+        assertFalse(isRestoreRenumberingPending(intArrayOf(1, 2), listOf(1, 2)))
+        // A leaked ID alone, or a widget that brought no binding alone, isn't a restore in progress.
+        assertFalse(isRestoreRenumberingPending(intArrayOf(1, 2, 99), listOf(1, 2)))
+        assertFalse(isRestoreRenumberingPending(intArrayOf(1), listOf(1, 10)))
+        assertEquals(listOf(1), releases(false))
+    }
+
+    @Test
+    fun restoreOfferOffersUnresolvedPersonalRecordWhenInstalledAndReclaimsWhenResolved() {
+        // 1: personal record, unresolved, installed -> offer.
+        // 2: personal record, unresolved, not installed -> nothing.
+        // 3: personal record, already stranded, now resolves personal -> reclaim.
+        // 4: personal record, already stranded, resolves work (misbound) -> do not reclaim.
+        val records = mapOf(1 to PERSONAL, 2 to PERSONAL, 3 to PERSONAL, 4 to PERSONAL)
+        val bound = mapOf(3 to PERSONAL, 4 to WORK)
+        val installed = setOf(1, 3, 4)
+
+        val changes = restoreOfferChanges(
+            knownWidgetIds = listOf(1, 2, 3, 4),
+            strandedWidgetIds = setOf(3, 4),
+            recordProfileKind = records::get,
+            boundProfileKind = bound::get,
+            workProviderHasReturned = { false },
+            personalProviderHasReturned = installed::contains,
+        )
+
+        assertEquals(RestoreOfferChanges(offer = listOf(1), reclaim = listOf(3)), changes)
     }
 }

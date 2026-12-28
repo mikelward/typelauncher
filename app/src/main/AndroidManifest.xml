@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Opt-in crash reports and analytics, and "Sort using Google Play",
+         which reads the Google Play pages of the apps the user ticks. Firebase
+         merges this in anyway; it is declared here because the app uses it too. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <!-- Requested only from the Settings "Search contacts" toggle; backs the
          typed-search contacts section. Never requested at first run. -->
@@ -45,6 +49,11 @@
          now; it changes nothing where it isn't granted or needed. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+    <!-- Defined by Tellyport, which Android asks the user about. Requested only
+         from the Settings "Open apps with Tellyport" toggle; lets
+         the launcher read which apps Tellyport has a profile for and hand it a
+         tap on one. -->
+    <uses-permission android:name="tv.tellyport.permission.OPEN_APPS" />
 
     <queries>
         <intent>
@@ -62,6 +71,19 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <!--
+            Android's on-device AI service. Its presence decides whether
+            Settings offers "Sort with on-device AI" without calling ML Kit,
+            which sends Google diagnostics once used (see PRIVACY.md), before
+            the user has opted in.
+        -->
+        <package android:name="com.google.android.aicore" />
+        <!--
+            Tellyport, whose presence decides whether Settings offers "Open apps
+            with Tellyport", and whose app list and hand-off
+            activity the setting uses.
+        -->
+        <package android:name="tv.tellyport" />
     </queries>
 
     <application

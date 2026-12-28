@@ -3,7 +3,6 @@ package app.typelauncher
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsControllerCompat
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.Library
-import com.mikepenz.aboutlibraries.ui.compose.android.rememberLibraries
+import com.mikepenz.aboutlibraries.ui.compose.android.produceLibraries
 
 /**
  * Open-source attribution, reached from Settings → About → Licenses: every
@@ -88,11 +87,11 @@ internal fun LicensesScreen(
             previousNavigationBars?.let { bars?.isAppearanceLightNavigationBars = it }
         }
     }
-    // rememberLibraries parses the bundled JSON off the composition thread and
+    // produceLibraries parses the bundled JSON off the composition thread and
     // swaps it in when ready, so the page's header paints in the first frame
     // rather than waiting on a ~150 KB parse — this replaces Settings on a tap,
     // and an empty pause there reads as a dead button.
-    val libraries by rememberLibraries(R.raw.aboutlibraries)
+    val libraries by produceLibraries(R.raw.aboutlibraries)
     LicensesContent(
         libraries = libraries,
         innerPadding = innerPadding,
@@ -118,10 +117,8 @@ internal fun LicensesContent(
     onBack: () -> Unit,
     onOpenLicenseUrl: (String) -> Unit = {},
 ) {
-    // Back returns to Settings rather than closing it: this handler sits below
-    // TypeLauncherApp's settings-wide one in the composition, so it wins while
-    // the page is up.
-    BackHandler(enabled = true, onBack = onBack)
+    // Back returns to Settings rather than closing it, through SettingsScreen's
+    // PageHost.
     // The tapped component's stable id, if any — its details fill the dialog
     // below. Saved (not a plain remember) so an open dialog survives rotation
     // and process death; resolved back to the library once the list is loaded.

@@ -134,22 +134,192 @@
     <string name="app_actions_description">App actions</string>
     <string name="settings_title">Settings</string>
     <string name="settings_done_button">Done</string>
+    <string name="settings_section_app_list">App list</string>
+    <string name="settings_section_dock">Dock</string>
+    <string name="settings_section_search">Search</string>
+    <string name="settings_section_home_screen">Home screen</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_section_privacy">Privacy</string>
+    <string name="settings_folders_title">Folders</string>
+    <string name="settings_state_on">On</string>
+    <string name="settings_state_off">Off</string>
     <string name="settings_default_launcher_button">Set as default launcher</string>
-    <string name="settings_already_default_launcher_button">Already default launcher</string>
     <string name="settings_app_list_layout_title">App list/grid style</string>
     <string name="settings_app_list_layout_option_name_beside">Name beside</string>
     <string name="settings_app_list_layout_option_name_below">Name below</string>
     <string name="settings_app_list_layout_option_icon_only">Icon only</string>
     <string name="settings_dock_layout_title">Dock style</string>
+    <!-- Where the dock sits in portrait. -->
+    <string name="settings_dock_placement_title" tools:ignore="MissingTranslation">Dock position</string>
+    <string name="settings_dock_placement_option_bottom" tools:ignore="MissingTranslation">Bottom</string>
+    <string name="settings_dock_placement_option_top" tools:ignore="MissingTranslation">Top</string>
+    <!-- Where the dock sits in landscape. -->
+    <string name="settings_landscape_dock_position_title">Landscape dock</string>
+    <string name="settings_landscape_dock_position_option_bottom">Bottom</string>
+    <string name="settings_landscape_dock_position_option_right">Right</string>
+    <string name="settings_landscape_dock_position_option_both_sides">Both sides</string>
     <string name="settings_app_list_sort_title">Sort apps by</string>
     <string name="settings_app_list_sort_option_usage">Usage ↓</string>
     <string name="settings_app_list_sort_option_usage_reversed">Usage ↑</string>
     <string name="settings_app_list_sort_option_name">Name ↓</string>
     <string name="settings_app_list_sort_option_name_reversed">Name ↑</string>
+    <string name="settings_letter_strip_title">Letter strip</string>
+    <string name="settings_letter_strip_needs_name_sort">When sorted by name</string>
+    <!-- App list folders: the Settings switch, the one-time offer on Home, and the long-press action that files an app. -->
+    <string name="settings_app_folders_title">Group apps into folders</string>
+    <string name="app_folders_offer_title">Group apps into folders?</string>
+    <string name="app_folders_offer_accept">Turn on</string>
+    <string name="app_folders_offer_dismiss">Not now</string>
+    <!-- The one-time offer on Home to show apps as a grid, names below; it shares "Not now" above. -->
+    <string name="grid_offer_title">Show apps in a grid?</string>
+    <string name="grid_offer_accept">Show grid</string>
+    <string name="app_menu_move_to_folder">Move to folder</string>
+    <string name="app_folder_picker_none">No folder</string>
+    <string name="app_folder_picker_cancel">Cancel</string>
+    <!-- The folder icon picker's icons, as TalkBack reads them. -->
+    <string name="folder_icon_folder">Folder</string>
+    <string name="folder_icon_star">Star</string>
+    <string name="folder_icon_paid">Money</string>
+    <string name="folder_icon_sports_esports">Games</string>
+    <string name="folder_icon_favorite">Heart</string>
+    <string name="folder_icon_home">Home</string>
+    <string name="folder_icon_school">Learning</string>
+    <string name="folder_icon_play_circle">Video</string>
+    <string name="folder_icon_newspaper">News</string>
+    <string name="folder_icon_work">Work</string>
+    <string name="folder_icon_business">Office</string>
+    <string name="folder_icon_shopping_bag">Shopping</string>
+    <string name="folder_icon_chat">Chat</string>
+    <string name="folder_icon_build">Tools</string>
+    <string name="folder_icon_travel">Travel</string>
+    <string name="folder_icon_directions_bus">Bus</string>
+    <string name="folder_icon_train">Train</string>
+    <string name="folder_icon_directions_car">Car</string>
+    <string name="folder_icon_pedal_bike">Bicycle</string>
+    <string name="folder_icon_hotel">Bed</string>
+    <string name="folder_icon_map">Map</string>
+    <string name="folder_icon_volunteer_activism">Hand with heart</string>
+    <string name="folder_icon_family_history">Family tree</string>
+    <string name="folder_icon_edit_note">Note and pencil</string>
+    <string name="folder_icon_video_camera_front">Video call</string>
+    <string name="folder_icon_live_tv">TV</string>
+    <string name="folder_icon_print">Printer</string>
+    <string name="folder_icon_flight">Plane</string>
+    <string name="folder_icon_restaurant">Food</string>
+    <string name="folder_icon_language">Internet</string>
+    <string name="folder_icon_translate">Languages</string>
+    <string name="folder_icon_sports_soccer">Sports</string>
+    <string name="folder_icon_fitness_center">Fitness</string>
+    <string name="folder_icon_apartment">Office</string>
+    <string name="folder_icon_code">Programming</string>
+    <string name="folder_icon_auto_awesome">AI</string>
+    <string name="folder_icon_palette">Art</string>
+    <string name="folder_icon_family_restroom">Family</string>
+    <string name="folder_icon_child_care">Kids</string>
+    <string name="folder_icon_shield">Insurance</string>
+    <string name="folder_icon_lock">Security</string>
+    <string name="folder_icon_smartphone">Mobile phone</string>
+    <string name="folder_icon_call">Phone</string>
+    <string name="folder_icon_casino">Dice</string>
+    <string name="folder_icon_confirmation_number">Tickets</string>
+    <string name="folder_icon_loyalty">Rewards</string>
+    <string name="folder_icon_markunread_mailbox">Mailbox</string>
+    <string name="folder_icon_account_balance">Government</string>
+    <string name="folder_icon_badge">ID</string>
+    <string name="folder_icon_flag">Country</string>
+    <string name="folder_icon_menu_book">Reading</string>
+    <string name="folder_icon_partly_cloudy_day">Weather</string>
+    <string name="folder_icon_eco">Nature</string>
+    <string name="folder_icon_music_note">Music</string>
+    <string name="folder_icon_photo_camera">Photos</string>
+    <string name="folder_icon_pets">Pets</string>
+    <string name="folder_icon_more_horiz">More</string>
+    <!-- Making, editing and deleting app-list folders. -->
+    <string name="app_folder_picker_new">New folder</string>
+    <string name="edit_app_dialog_folder_label">Folder</string>
+    <string name="app_folder_new_title">New folder</string>
+    <string name="app_folder_edit_title">Edit folder</string>
+    <string name="app_folder_name_label">Name</string>
+    <string name="app_folder_save">Save</string>
+    <string name="app_folder_menu_edit">Edit folder</string>
+    <string name="app_folder_menu_delete">Delete folder</string>
+    <string name="app_folder_menu_merge">Merge into…</string>
+    <string name="app_folder_merge_title">Merge %1$s into</string>
+    <string name="app_folder_delete_title">Delete %1$s?</string>
+    <string name="app_folder_delete_text">Its apps stay installed and move to other folders.</string>
+    <string name="app_folder_delete_confirm">Delete</string>
+    <string name="settings_app_folders_restore">Restore deleted folders</string>
+    <string name="settings_app_folders_edit">Edit folders</string>
+    <string name="app_folders_dialog_title">Folders</string>
+    <string name="app_folders_dialog_done">Done</string>
+    <!-- App list folder names. -->
+    <string name="app_folder_finance">Finance &amp; money</string>
+    <string name="app_folder_food">Food &amp; dining</string>
+    <string name="app_folder_government">Government</string>
+    <string name="app_folder_internet">Internet</string>
+    <string name="app_folder_kids">Kids &amp; family</string>
+    <string name="app_folder_music">Music</string>
+    <string name="app_folder_pets">Pets &amp; animals</string>
+    <string name="app_folder_photos">Photos</string>
+    <string name="app_folder_betting">Betting</string>
+    <string name="app_folder_design">Design &amp; editing</string>
+    <string name="app_folder_events">Events &amp; tickets</string>
+    <string name="app_folder_jobs">Jobs &amp; work</string>
+    <string name="app_folder_rewards">Rewards &amp; loyalty</string>
+    <string name="app_folder_security">Security</string>
+    <string name="app_folder_post">Post &amp; parcels</string>
+    <string name="app_folder_sports">Sports</string>
+    <string name="app_folder_transit">Public transit &amp; rail</string>
+    <string name="app_folder_car">Car</string>
+    <string name="app_folder_charity">Charity &amp; giving</string>
+    <string name="app_folder_family_history">Family history &amp; genealogy</string>
+    <string name="app_folder_notes">Notes &amp; tasks</string>
+    <string name="app_folder_meetings">Meetings &amp; video calls</string>
+    <string name="app_folder_print">Print &amp; fax</string>
+    <string name="app_folder_cycling">Cycling &amp; bike share</string>
+    <string name="app_folder_hotels">Hotels &amp; stays</string>
+    <string name="app_folder_maps">Maps</string>
+    <string name="app_folder_weather">Weather</string>
+    <string name="app_folder_phone">Phone</string>
+    <string name="app_folder_reading">Reading</string>
+    <string name="app_folder_ai">AI</string>
+    <string name="app_folder_code">Code</string>
+    <string name="app_folder_games">Games</string>
+    <string name="app_folder_health">Health &amp; fitness</string>
+    <string name="app_folder_home">Home</string>
+    <string name="app_folder_learning">Learning</string>
+    <!-- The label on an open app-list folder's close item. -->
+    <string name="app_folder_close">Close</string>
+    <string name="app_folder_media">Media</string>
+    <string name="app_folder_news">News</string>
+    <string name="app_folder_office">Office &amp; productivity</string>
+    <string name="app_folder_shopping">Shopping</string>
+    <string name="app_folder_social">Social &amp; messages</string>
+    <string name="app_folder_tools">Tools</string>
+    <string name="app_folder_travel">Travel &amp; flights</string>
+    <string name="app_folder_other">Other</string>
+    <!-- "Sort with on-device AI": its Settings switch and action, what it's doing, and its offer at the top of the Other folder. -->
+    <string name="settings_ai_sort_title">Sort with on-device AI</string>
+    <string name="settings_ai_sort_resort">Re-sort all apps</string>
+    <string name="ai_sort_status_unavailable">Not available on this phone</string>
+    <string name="ai_sort_status_downloading">Downloading the AI model…</string>
+    <string name="ai_sort_status_sorting">Sorting %1$d of %2$d…</string>
+    <plurals name="ai_sort_status_done">
+        <item quantity="one">Sorted %d app</item>
+        <item quantity="other">Sorted %d apps</item>
+    </plurals>
+    <string name="ai_sort_status_paused">Paused for now</string>
+    <string name="ai_sort_offer_title">Sort these with on-device AI?</string>
     <string name="settings_dock_enabled_title">Show dock</string>
     <string name="settings_work_dock_enabled_title">Show work dock</string>
     <string name="settings_work_dock_disabled_toast">Work profile is paused</string>
+    <!-- Toast when a tap on a work widget opened nothing just after the work profile was turned on. -->
+    <string name="work_widget_still_starting">Work apps are still starting. Try again in a moment.</string>
     <string name="settings_keyboard_auto_show_title">Show keyboard automatically</string>
+    <!-- Where Home's search bar sits. -->
+    <string name="settings_search_bar_position_title">Search bar</string>
+    <string name="settings_search_bar_position_option_top">Top</string>
+    <string name="settings_search_bar_position_option_bottom">Bottom</string>
     <string name="settings_show_wallpaper_title">Show wallpaper</string>
     <string name="settings_wallpaper_title">Wallpaper</string>
     <string name="settings_change_wallpaper_button">Change</string>
@@ -159,19 +329,16 @@
     <string name="settings_home_widgets_edit_button">Edit</string>
     <string name="settings_home_widgets_edit_button_description">Edit home widgets</string>
     <string name="settings_kiosk_mode_title">Kiosk mode</string>
+    <string name="settings_kiosk_needs_widgets">Needs widgets on home screen</string>
     <string name="kiosk_mode_hold_hint">Long press to unlock</string>
     <!-- Kiosk mode's switch for locking the device whenever its display shows. -->
-    <!-- TODO: translate -->
-    <string name="settings_kiosk_lock_title" tools:ignore="MissingTranslation">Lock screen automatically</string>
+    <string name="settings_kiosk_lock_title">Lock screen automatically</string>
     <!-- Toast when "Lock screen automatically" is turned on with no PIN, pattern or password set. -->
-    <!-- TODO: translate -->
-    <string name="kiosk_lock_needs_screen_lock" tools:ignore="MissingTranslation">Set a screen lock first</string>
+    <string name="kiosk_lock_needs_screen_lock">Set a screen lock first</string>
     <!-- Kiosk mode's device admin, on Android's grant screen and in its device admin apps list. -->
-    <!-- TODO: translate -->
-    <string name="kiosk_lock_admin_description" tools:ignore="MissingTranslation">Locks the device whenever kiosk mode shows its display</string>
+    <string name="kiosk_lock_admin_description">Locks the device whenever kiosk mode shows its display</string>
     <!-- Toast when turning Home widgets off turns kiosk mode, and its lock, off with them. -->
-    <!-- TODO: translate -->
-    <string name="kiosk_mode_off_with_widgets" tools:ignore="MissingTranslation">Kiosk mode off</string>
+    <string name="kiosk_mode_off_with_widgets">Kiosk mode off</string>
     <string name="settings_kiosk_dim_when_idle_title">Wake up using camera</string>
     <string name="settings_kiosk_wake_on_light_title">Wake up using light level</string>
     <string name="settings_kiosk_light_level_title">Light level</string>
@@ -243,6 +410,15 @@
     <string name="settings_licenses_details_dismiss">Done</string>
     <string name="settings_manage_hidden_apps_button">Manage hidden apps</string>
     <string name="settings_hidden_apps_dialog_title">Hidden apps</string>
+    <!-- Shown only while Tellyport (an app that switches VPN and location to a region) is installed. Tellyport is a product name. -->
+    <string name="settings_tellyport_title" tools:ignore="MissingTranslation">Open apps with Tellyport</string>
+    <!-- Card at the top of Settings while Tellyport is installed and "Open apps with Tellyport" is off. Tellyport is a product name. -->
+    <string name="tellyport_card_title" tools:ignore="MissingTranslation">Open apps with Tellyport?</string>
+    <string name="tellyport_card_body" tools:ignore="MissingTranslation">Tellyport switches your VPN and location to an app\'s region before opening it.</string>
+    <string name="tellyport_card_turn_on" tools:ignore="MissingTranslation">Turn on</string>
+    <string name="tellyport_card_dismiss" tools:ignore="MissingTranslation">Not now</string>
+    <!-- Toast over Type Launcher's page in Android's settings, opened when a Settings switch needs a permission Android no longer prompts for. -->
+    <string name="permission_allow_in_settings" tools:ignore="MissingTranslation">Turn it on under Permissions</string>
     <string name="settings_hidden_apps_dialog_empty">No hidden apps. Long-press an app and choose Hide to add one here.</string>
     <string name="settings_hidden_apps_dialog_dismiss">Done</string>
     <string name="settings_hidden_apps_unhide_description">Unhide %1$s</string>
@@ -284,4 +460,99 @@
          and the row labels, and one thing the user agreed to once should not
          carry two names (maintainer, 2026-08-31). -->
     <string name="settings_analytics_title">Help make Type Launcher better</string>
+    <!-- "Sort using Google Play". TODO: translate once the English is approved. -->
+    <plurals name="play_sort_offer_title">
+        <item quantity="one">Sort the %d app in Other using Google Play?</item>
+        <item quantity="other">Sort the %d apps in Other using Google Play?</item>
+    </plurals>
+    <string name="play_sort_offer_body">Only apps you installed from Google Play are looked up.</string>
+    <string name="play_sort_offer_accept">Sort</string>
+    <string name="play_sort_sheet_title">Sort using Google Play</string>
+    <string name="play_sort_sheet_body">Looks up each app\'s category. Untick any you\'d rather keep private.</string>
+    <string name="play_sort_not_from_play">Not from Google Play</string>
+    <plurals name="play_sort_sheet_confirm">
+        <item quantity="one">Sort %d app</item>
+        <item quantity="other">Sort %d apps</item>
+    </plurals>
+    <string name="play_sort_progress">Sorting with Google Play… %1$d of %2$d</string>
+    <string name="play_sort_paused">Sorting paused, will finish later</string>
+    <string name="play_sort_resume">Resume</string>
+    <string name="play_sort_cancel">Cancel</string>
+    <plurals name="play_sort_done">
+        <item quantity="one">Sorted %d app</item>
+        <item quantity="other">Sorted %d apps</item>
+    </plurals>
+    <plurals name="play_sort_done_unsorted">
+        <item quantity="one">%d had no folder on Google Play and stays here.</item>
+        <item quantity="other">%d had no folder on Google Play and stay here.</item>
+    </plurals>
+    <string name="play_sort_done_button">Done</string>
+    <string name="play_sort_review">Review</string>
+    <string name="play_sort_review_title">Sorted using Google Play</string>
+    <string name="play_sort_review_body">Tap a folder to change it.</string>
+    <string name="play_sort_review_sorted">Sorted</string>
+    <string name="play_sort_review_unsorted">Not sorted</string>
+    <string name="play_sort_review_all_folders">All folders…</string>
+    <string name="settings_play_sort_auto_title">Sort new apps using Google Play</string>
+    <string name="settings_play_sort_resort">Sort again using Google Play</string>
+    <!-- "Check guessed folders". TODO: translate once the English is approved. -->
+    <plurals name="guess_check_offer_title">
+        <item quantity="one">Check the folder for %d app?</item>
+        <item quantity="other">Check the folders for %d apps?</item>
+    </plurals>
+    <string name="guess_check_offer_body">Guessed, could go either way, or not sorted.</string>
+    <string name="guess_check_accept">Check</string>
+    <string name="guess_check_title">Check folders</string>
+    <string name="guess_check_by_name">Guessed from the name</string>
+    <string name="guess_check_by_ai">Sorted by AI</string>
+    <string name="guess_check_either_way">Could go either way</string>
+    <!-- Settings search. -->
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_search_clear_description">Clear search</string>
+    <string name="settings_search_no_match">No settings match “%1$s”</string>
+    <string name="settings_search_also_option">Option: %1$s</string>
+    <string name="settings_search_also_keyword">Also: %1$s</string>
+    <string name="settings_search_location_menu">Menu</string>
+    <string name="settings_search_location_page">%1$s › %2$s</string>
+    <string name="settings_icons_per_row_title">Icons per row</string>
+    <!-- Other words people use for a setting, comma-separated: search finds the
+         setting by any of them. Translate each into the words people would type. -->
+    <string name="settings_search_keywords_default_launcher">home app</string>
+    <string name="settings_search_keywords_app_list_style">grid, layout, labels</string>
+    <string name="settings_search_keywords_sort_apps">order, alphabetical, most used</string>
+    <string name="settings_search_keywords_letter_strip">alphabet, A-Z, scroll bar</string>
+    <string name="settings_search_keywords_folders">group, categories</string>
+    <string name="settings_search_keywords_hidden_apps">hide, unhide</string>
+    <string name="settings_search_keywords_tellyport" tools:ignore="MissingTranslation">VPN, location, country, streaming</string>
+    <string name="settings_search_keywords_edit_folders">rename, add folder, delete folder, merge</string>
+    <string name="settings_search_keywords_restore_folders">undo, deleted</string>
+    <string name="settings_search_keywords_ai_sort">AI, categorize, automatic</string>
+    <string name="settings_search_keywords_play_sort">Play Store, categories, automatic</string>
+    <string name="settings_search_keywords_theme">dark mode, night mode, colors</string>
+    <string name="settings_search_keywords_icon_shape">round, rounded</string>
+    <string name="settings_search_keywords_icon_theme">themed icons, Material You</string>
+    <string name="settings_search_keywords_icons_per_row">icon size, columns, bigger, smaller</string>
+    <string name="settings_search_keywords_show_dock">favorites, pinned apps</string>
+    <string name="settings_search_keywords_work_dock">work profile</string>
+    <string name="settings_search_keywords_dock_style">labels</string>
+    <string name="settings_search_keywords_dock_position" tools:ignore="MissingTranslation">top, bottom, above, below</string>
+    <string name="settings_search_keywords_landscape_dock">rotation, orientation, sideways</string>
+    <string name="settings_search_keywords_search_bar">position</string>
+    <string name="settings_search_keywords_keyboard">typing</string>
+    <string name="settings_search_keywords_contacts">people, phone numbers</string>
+    <string name="settings_search_keywords_call_using">dialer</string>
+    <string name="settings_search_keywords_calendar">agenda, appointments, meetings</string>
+    <string name="settings_search_keywords_wallpaper">background, picture</string>
+    <string name="settings_search_keywords_edit_widgets">add widget, resize</string>
+    <string name="settings_search_keywords_kiosk">always on, tablet, display</string>
+    <string name="settings_search_keywords_agenda">calendar</string>
+    <string name="settings_search_keywords_kiosk_lock">security</string>
+    <string name="settings_search_keywords_kiosk_camera">face, presence, motion</string>
+    <string name="settings_search_keywords_kiosk_light">ambient light, sensor, brightness</string>
+    <string name="settings_search_keywords_kiosk_blank">screen off, sleep</string>
+    <string name="settings_search_keywords_kiosk_blank_at_night">screen off, sleep, schedule, hours</string>
+    <string name="settings_search_keywords_analytics">analytics, usage data, crash reports</string>
+    <string name="settings_search_keywords_about">version, privacy policy, licenses</string>
+    <string name="settings_search_keywords_app_info">storage, permissions</string>
+    <string name="settings_search_keywords_report_bug">feedback, problem</string>
 </resources>

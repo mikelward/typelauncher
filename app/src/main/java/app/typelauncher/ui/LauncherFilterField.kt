@@ -155,7 +155,7 @@ private const val SEARCH_SUGGESTION_WIDTH_FRACTION = 0.6f
 // Collapse a sorted list of matched indices into contiguous [first..last] ranges
 // so the annotated string carries one bold span per run instead of one per char.
 // Indices are clamped to the title length defensively.
-private fun List<Int>.toContiguousRanges(length: Int): List<IntRange> {
+internal fun List<Int>.toContiguousRanges(length: Int): List<IntRange> {
     if (isEmpty()) return emptyList()
     val sorted = filter { it in 0 until length }.sorted()
     if (sorted.isEmpty()) return emptyList()

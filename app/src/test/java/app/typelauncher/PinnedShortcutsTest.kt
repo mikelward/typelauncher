@@ -562,8 +562,49 @@ class PinnedShortcutsTest {
         return info
     }
 
+    @Test
+    @Config(shadows = [TwoProfileShortcutsShadowLauncherApps::class, QuietWorkShadowUserManager::class])
+    fun quietWorkProfile_skipsPinnedShortcutQuery() {
+        QuietWorkShadowUserManager.workQuiet = true
+        val queriedUsers = mutableListOf<UserHandle>()
+        val viewModel = LauncherViewModel(
+            app = ApplicationProvider.getApplicationContext(),
+            workPackages = emptySet(),
+            ioDispatcher = Dispatchers.Unconfined,
+            enumerateLauncherActivities = { _, _ -> emptyList() },
+            queryShortcuts = { _, user ->
+                queriedUsers += user
+                emptyList()
+            },
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(personalUser), queriedUsers)
+        assertTrue(viewModel.uiState.value.filteredApps.none { it.isShortcut })
+    }
+
+    @org.robolectric.annotation.Implements(LauncherApps::class)
+    class TwoProfileShortcutsShadowLauncherApps : org.robolectric.shadows.ShadowLauncherApps() {
+        @org.robolectric.annotation.Implementation
+        protected fun getProfiles(): List<UserHandle> = listOf(Process.myUserHandle(), workUserForQuietTest)
+    }
+
+    @org.robolectric.annotation.Implements(android.os.UserManager::class)
+    class QuietWorkShadowUserManager : org.robolectric.shadows.ShadowUserManager() {
+        @org.robolectric.annotation.Implementation
+        override fun isQuietModeEnabled(user: UserHandle?): Boolean =
+            user == workUserForQuietTest && workQuiet
+
+        companion object {
+            @Volatile
+            @JvmStatic
+            var workQuiet = true
+        }
+    }
+
     private companion object {
         const val BROWSER = "com.example.browser"
+        val workUserForQuietTest: UserHandle = UserHandle.getUserHandleForUid(10 * 100_000)
 
         // ShortcutInfo.FLAG_PINNED / FLAG_DISABLED, both @hide.
         const val FLAG_PINNED = 1 shl 1

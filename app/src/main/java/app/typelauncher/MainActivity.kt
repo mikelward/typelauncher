@@ -5,6 +5,7 @@ import android.app.ActivityOptions
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks2
 import android.content.ComponentName
@@ -21,6 +22,7 @@ import android.os.IBinder
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import android.net.Uri
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowInsets
@@ -31,6 +33,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,9 +41,13 @@ import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.delay
 import androidx.core.content.getSystemService
+import androidx.core.view.OneShotPreDrawListener
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -70,6 +77,10 @@ import kotlinx.coroutines.withContext
 // would be wrong.
 internal const val EXTRA_REOPEN_SETTINGS = "app.typelauncher.REOPEN_SETTINGS"
 
+/** The Settings scroll offset and search text a "Show wallpaper" restart reopens at. */
+internal const val EXTRA_SETTINGS_SCROLL = "app.typelauncher.SETTINGS_SCROLL"
+internal const val EXTRA_SETTINGS_QUERY = "app.typelauncher.SETTINGS_QUERY"
+
 internal const val TEST_WORK_PACKAGES_EXTRA = "app.typelauncher.TEST_WORK_PACKAGES"
 internal const val TEST_SEARCH_PLACEHOLDER_SUFFIX_EXTRA = "app.typelauncher.TEST_SEARCH_PLACEHOLDER_SUFFIX"
 internal const val TEST_SEARCH_PLACEHOLDER_SUFFIX_PROPERTY = "app.typelauncher.TEST_SEARCH_PLACEHOLDER_SUFFIX"
@@ -87,6 +98,12 @@ private const val CONFIGURE_WIDGET_REQUEST_CODE = 43
 // mistaken for an orphan by the startup sweep, and so the configure-result
 // fallback can still recover the ID when the result intent omits the extra.
 private const val KEY_PENDING_WIDGET_ID = "app.typelauncher.PENDING_WIDGET_ID"
+private const val PERMISSION_ASKS_PREFERENCES = "permission_asks"
+private const val KEY_PERMISSION_WAITING = "app.typelauncher.PERMISSION_WAITING"
+private const val KEY_PERMISSION_WAITING_SWITCH = "app.typelauncher.PERMISSION_WAITING_SWITCH"
+
+/** The switches [PermissionAsker] can turn on once their permission is granted. */
+private enum class PermissionSwitch { AGENDA, CONTACT_SEARCH, KIOSK_DIM, CALENDAR_SEARCH, TELLYPORT }
 // Carries "waiting on the lock grant screen" across recreation; see askingForKioskLock.
 private const val KEY_ASKING_FOR_KIOSK_LOCK = "app.typelauncher.ASKING_FOR_KIOSK_LOCK"
 // Persists the stranded widget ID a restore-placeholder tap is re-binding, so
@@ -116,6 +133,21 @@ internal fun intentSenderLaunchException(result: ActivityResult): IntentSender.S
         ActivityResultContracts.StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION,
         IntentSender.SendIntentException::class.java,
     )
+
+/**
+ * True when an `AppWidgetHostView` is currently on screen, so a warm `onStart`
+ * must call `AppWidgetHost.startListening` synchronously rather than deferring
+ * it past Home's first frame. When false (returning to Home without Home
+ * widgets, or Agenda / Settings), deferring keeps the `AppWidgetService` IPC
+ * and offscreen `RemoteViews` updates (including work-profile widgets) off the
+ * return-to-Home critical path.
+ */
+internal fun hasVisibleWidgets(state: LauncherUiState): Boolean =
+    !state.isSettingsOpen && (
+        state.isKioskActive ||
+            state.destination is LauncherDestination.Widgets ||
+            (state.destination is LauncherDestination.Home && state.isHomeWidgetsShown)
+        )
 
 class MainActivity : ComponentActivity() {
     internal lateinit var viewModel: LauncherViewModel
@@ -182,27 +214,56 @@ class MainActivity : ComponentActivity() {
     private val requestDefaultLauncherLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     private val requestCalendarPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            LauncherDebugLog.event("requestCalendarPermission result granted=%s", it)
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            LauncherDebugLog.event("requestCalendarPermission result granted=%s", granted)
             viewModel.refreshAgenda()
-        }
+                    }
     // Settings "Search contacts" / "Search calendar events": the toggle only
     // persists once its permission is granted, so a denial simply leaves the
     // switch off — no revert bookkeeping.
+    // Once Android stops showing a permission's prompt, the switches below
+    // open the app's settings instead of doing nothing.
+    private val permissionAsker = PermissionAsker(
+        openAppSettings = ::openPermissionSettings,
+        remember = { permission ->
+            // apply() writes on a background thread.
+            permissionAsksPreferences?.edit()?.putBoolean(permission, true)?.apply()
+        },
+        turnOn = { key ->
+            when (PermissionSwitch.entries.find { it.name == key }) {
+                PermissionSwitch.AGENDA -> viewModel.refreshAgenda()
+                PermissionSwitch.CONTACT_SEARCH -> viewModel.setContactSearchEnabled(true)
+                PermissionSwitch.KIOSK_DIM -> viewModel.setKioskDimWhenIdle(true)
+                PermissionSwitch.CALENDAR_SEARCH -> viewModel.setCalendarSearchEnabled(true)
+                PermissionSwitch.TELLYPORT -> viewModel.setTellyportEnabled(true)
+                null -> LauncherDebugLog.event("permission granted for an unknown switch")
+            }
+        },
+    )
+    // Which permissions Type Launcher has asked for, for [permissionAsker];
+    // opened off the main thread in onCreate.
+    private var permissionAsksPreferences: SharedPreferences? = null
     private val requestContactSearchPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             LauncherDebugLog.event("requestContactSearchPermission result granted=%s", granted)
-            if (granted) viewModel.setContactSearchEnabled(true)
+            permissionAsker.onResult(PermissionSwitch.CONTACT_SEARCH.name, granted)
         }
     private val requestKioskCameraPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             LauncherDebugLog.event("requestKioskCameraPermission result granted=%s", granted)
-            if (granted) viewModel.setKioskDimWhenIdle(true)
+            permissionAsker.onResult(PermissionSwitch.KIOSK_DIM.name, granted)
         }
     private val requestCalendarSearchPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             LauncherDebugLog.event("requestCalendarSearchPermission result granted=%s", granted)
-            if (granted) viewModel.setCalendarSearchEnabled(true)
+            permissionAsker.onResult(PermissionSwitch.CALENDAR_SEARCH.name, granted)
+        }
+    // Settings "Open apps with Tellyport": like the toggles
+    // above, it only persists once Tellyport's permission is granted.
+    private val requestTellyportPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            LauncherDebugLog.event("requestTellyportPermission result granted=%s", granted)
+            permissionAsker.onResult(PermissionSwitch.TELLYPORT.name, granted)
         }
     // The first Call on a contact's quick-action card requests CALL_PHONE; the
     // ViewModel parked the number and resumes it on the result (placing the
@@ -338,10 +399,12 @@ class MainActivity : ComponentActivity() {
                     // is the same case as removeWidget's: the ID is already
                     // untracked, so the next start's orphan sweep releases it.
                     lifecycleScope.launch(ioDispatcher) {
-                        runCatching { appWidgetHost.deleteAppWidgetId(restoreTarget) }
-                            .onFailure { exception ->
-                                LauncherDebugLog.failure(exception, "restore: failed to release old id=%s", restoreTarget)
-                            }
+                        if (restoreTarget > 0) {
+                            runCatching { appWidgetHost.deleteAppWidgetId(restoreTarget) }
+                                .onFailure { exception ->
+                                    LauncherDebugLog.failure(exception, "restore: failed to release old id=%s", restoreTarget)
+                                }
+                        }
                         withContext(Dispatchers.Main) { appWidgetHost.forgetWidgetSize(restoreTarget) }
                     }
                 }
@@ -394,8 +457,15 @@ class MainActivity : ComponentActivity() {
     // While set, `onStart` skips `AppWidgetHost.startListening` so the cold-
     // start AppWidgetService Binder IPC doesn't contend with the apps load and
     // the IME show. Once home-ready fires we listen immediately (if started)
-    // and on every subsequent `onStart` cycle.
+    // and on every subsequent `onStart` cycle — still deferring past the first
+    // frame on warm returns when no widget is currently on screen.
     private var deferStartListening = true
+    private var isAppWidgetHostListening = false
+    @VisibleForTesting
+    internal val isAppWidgetHostListeningForTest: Boolean
+        get() = isAppWidgetHostListening
+    private var pendingStartListeningGeneration = 0
+    private var pendingStartListeningListener: OneShotPreDrawListener? = null
 
     // The "Show wallpaper" value the current window was built for, captured in
     // `onCreate` right after `applyWallpaperWindowMode`. The preference observer
@@ -405,10 +475,11 @@ class MainActivity : ComponentActivity() {
     // `observeWallpaperShownPreference`.
     private var appliedWallpaperShown = false
 
-    // Power-connected state for kiosk mode's screen-on hold. Fed by the sticky
-    // battery broadcast while the activity is started (see onStart / onStop);
-    // false while stopped, which is fine — the hold only matters on screen.
+    // Power-connected state for kiosk mode's screen-on hold. Registered only
+    // while the activity is started and kiosk mode is enabled, so ordinary
+    // Home returns skip the ACTION_BATTERY_CHANGED register/unregister IPCs.
     private val isPluggedInFlow = MutableStateFlow(false)
+    private var batteryReceiverRegistered = false
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             isPluggedInFlow.value = isPluggedIn(intent)
@@ -446,6 +517,11 @@ class MainActivity : ComponentActivity() {
     // whenever the display comes back (see KioskLock and observeKioskLock).
     private val kioskLock by lazy { KioskLock(this, startWake = { runOnUiThread(::startKioskWake) }) }
 
+    // How long until the showing display next checks the lock (keepKioskLocked).
+    // Kept here, not in the check: locking again pauses the activity, which
+    // restarts the check.
+    private var kioskLockCheckMs = KIOSK_LOCK_CHECK_MS
+
     // True from opening Android's grant screen until it answers, kept across
     // recreation, so a sync meanwhile neither turns the switch off for the
     // missing grant nor removes one just granted.
@@ -475,6 +551,12 @@ class MainActivity : ComponentActivity() {
         LauncherDebugLog.activityCallback(this, "MainActivity.onCreate beforeSuper")
         LauncherDebugLog.event("onCreate savedInstanceState=%s", savedInstanceState.debugSummary())
         androidTrace("launcher.super_onCreate") { super.onCreate(savedInstanceState) }
+        loadPermissionAsks()
+        val waitingPermission = savedInstanceState?.getString(KEY_PERMISSION_WAITING)
+        val waitingSwitch = savedInstanceState?.getString(KEY_PERMISSION_WAITING_SWITCH)
+        if (waitingPermission != null && waitingSwitch != null) {
+            permissionAsker.restoreWaiting(waitingPermission, waitingSwitch)
+        }
         enableEdgeToEdge()
         LauncherDebugLog.event("onCreate afterSuper window=%s", window.debugSummary())
         // The chooser's own start is the one this instance may exist because of,
@@ -588,6 +670,12 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null &&
             intent?.getBooleanExtra(EXTRA_REOPEN_SETTINGS, false) == true
         ) {
+            viewModel.settingsPlace.restore(
+                SettingsPlace.Snapshot(
+                    scroll = intent.getIntExtra(EXTRA_SETTINGS_SCROLL, 0),
+                    query = intent.getStringExtra(EXTRA_SETTINGS_QUERY).orEmpty(),
+                ),
+            )
             viewModel.openSettings()
         }
         // Apply the persisted keyboard-auto-show preference before setContent
@@ -623,6 +711,7 @@ class MainActivity : ComponentActivity() {
         syncKioskLockGrant()
         observeHomeReady()
         observeWorkProfileAvailability()
+        observeWidgetRestore()
         checkPlayUpdate()
         LauncherDebugLog.event("setContent begin")
         androidTrace("launcher.set_content") {
@@ -646,11 +735,11 @@ class MainActivity : ComponentActivity() {
                         onRemoveWidget = ::removeWidget,
                         onRestoreWidget = ::onRestoreWidget,
                         onRequestCalendarPermission = {
-                            requestCalendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                            askFor(Manifest.permission.READ_CALENDAR, PermissionSwitch.AGENDA, requestCalendarPermissionLauncher)
                         },
                         onContactSearchEnabledChanged = { enabled ->
                             if (enabled && !hasPermission(Manifest.permission.READ_CONTACTS)) {
-                                requestContactSearchPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                                askFor(Manifest.permission.READ_CONTACTS, PermissionSwitch.CONTACT_SEARCH, requestContactSearchPermissionLauncher)
                             } else {
                                 viewModel.setContactSearchEnabled(enabled)
                             }
@@ -659,16 +748,23 @@ class MainActivity : ComponentActivity() {
                         onKioskLockChanged = ::onKioskLockChanged,
                         onKioskDimWhenIdleChanged = { enabled ->
                             if (enabled && !hasPermission(Manifest.permission.CAMERA)) {
-                                requestKioskCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                askFor(Manifest.permission.CAMERA, PermissionSwitch.KIOSK_DIM, requestKioskCameraPermissionLauncher)
                             } else {
                                 viewModel.setKioskDimWhenIdle(enabled)
                             }
                         },
                         onCalendarSearchEnabledChanged = { enabled ->
                             if (enabled && !hasPermission(Manifest.permission.READ_CALENDAR)) {
-                                requestCalendarSearchPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                                askFor(Manifest.permission.READ_CALENDAR, PermissionSwitch.CALENDAR_SEARCH, requestCalendarSearchPermissionLauncher)
                             } else {
                                 viewModel.setCalendarSearchEnabled(enabled)
+                            }
+                        },
+                        onTellyportEnabledChanged = { enabled ->
+                            if (enabled && !hasPermission(Tellyport.PERMISSION)) {
+                                askFor(Tellyport.PERMISSION, PermissionSwitch.TELLYPORT, requestTellyportPermissionLauncher)
+                            } else {
+                                viewModel.setTellyportEnabled(enabled)
                             }
                         },
                         onRequestDefaultLauncher = ::requestDefaultLauncher,
@@ -716,6 +812,7 @@ class MainActivity : ComponentActivity() {
         if (!intent.isLauncherEntryIntent()) return
         recordHomeEntryFromChooser(intent)
         LauncherDebugLog.event("handleLauncherIntent returning to launcher home")
+        viewModel.onLauncherHomeIntent(intent.flags)
         viewModel.returnToLauncherHome()
     }
 
@@ -727,16 +824,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         LauncherDebugLog.activityCallback(this, "MainActivity.onStart")
-        // The battery broadcast is sticky, so registering returns the current
-        // status at once and the screen-on hold is right from the first frame.
-        isPluggedInFlow.value = isPluggedIn(
-            ContextCompat.registerReceiver(
-                this,
-                batteryReceiver,
-                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-                ContextCompat.RECEIVER_NOT_EXPORTED,
-            ),
-        )
+        // Register the sticky battery receiver only while kiosk mode is on so
+        // ordinary Home returns don't pay register/unregister IPCs.
+        syncBatteryReceiverRegistration(isStarted = true)
         // Cancels a background trim that was deferred while the app inventory
         // loaded: the launcher is on screen again, so the cache is back to doing
         // the job its foreground budget is sized for.
@@ -745,8 +835,10 @@ class MainActivity : ComponentActivity() {
         }
         if (deferStartListening) {
             LauncherDebugLog.event("AppWidgetHost.startListening deferred until home ready")
-        } else {
+        } else if (::viewModel.isInitialized && hasVisibleWidgets(viewModel.uiState.value)) {
             startListeningSafely()
+        } else {
+            scheduleDeferredStartListening()
         }
     }
 
@@ -765,7 +857,9 @@ class MainActivity : ComponentActivity() {
         // flashing in before the re-shown keyboard is handled inside
         // `TypeLauncherApp` via the activity lifecycle (synchronous, pre-frame).
         viewModel.closeSecondaryTrayOnResume()
+        viewModel.setLauncherForeground(true)
         viewModel.refreshPermissionDrivenUi()
+        checkReturnFromPermissionSettings()
         // The lock's grant can be removed in Android's settings, and added
         // there too; the switch stays the one source of truth, turning off
         // rather than read on while nothing locks, and a grant it doesn't want
@@ -904,15 +998,32 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         LauncherDebugLog.activityCallback(this, "MainActivity.onPause")
+        permissionAsker.onPause()
+        if (::appWidgetHost.isInitialized) appWidgetHost.onLauncherPaused()
         LauncherTelemetry.setCustomKey(TelemetryKey.FOREGROUND, false.toString())
+        // AICore runs a model only for the top app, so AI sorting stops here.
+        if (::viewModel.isInitialized) viewModel.setLauncherForeground(false)
         super.onPause()
     }
 
     override fun onStop() {
-        unregisterReceiver(batteryReceiver)
-        isPluggedInFlow.value = false
+        unregisterBatteryReceiver()
         LauncherDebugLog.activityCallback(this, "MainActivity.onStop")
         stopListeningSafely()
+        // Withdraw the keyboard request on the way out. Leaving in the middle
+        // of the keyboard's open animation (swiping away a moment after Home
+        // appears) cancels the animation but leaves the window still
+        // requesting the keyboard. Coming back without a Home intent (Back or
+        // recents), the keyboard could then stop partway up with a gap above
+        // it, and the show request on window focus was skipped because the
+        // window already counted the keyboard as shown. Clearing the request
+        // makes every return a fresh open. Android only honors an IME hide
+        // from the focused window, so this can't hide another app's keyboard.
+        // Not across a recreate: the launcher stays on screen, and hiding
+        // there would flicker the keyboard of someone mid-search.
+        if (!isChangingConfigurations && !restartingForWallpaperWindowMode) {
+            window.insetsController?.hide(WindowInsets.Type.ime())
+        }
         if (::viewModel.isInitialized) {
             // Before anything else: a warm-up still running would put back what the
             // trim below is about to free, and would do it in the states the trim
@@ -955,6 +1066,7 @@ class MainActivity : ComponentActivity() {
             unregisterReceiver(screenOffReceiver)
             screenOffReceiverRegistered = false
         }
+        unregisterBatteryReceiver()
         // onStop normally already stopped listening, but make sure we never leak the
         // host's IPC binding if we get here without an onStop (e.g. process killed in
         // foreground and then re-attached). stopListening is idempotent.
@@ -974,10 +1086,37 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun cancelDeferredStartListening() {
+        pendingStartListeningGeneration++
+        pendingStartListeningListener?.removeListener()
+        pendingStartListeningListener = null
+    }
+
+    private fun scheduleDeferredStartListening() {
+        if (!::appWidgetHost.isInitialized || isAppWidgetHostListening) return
+        cancelDeferredStartListening()
+        val generation = pendingStartListeningGeneration
+        LauncherDebugLog.event("AppWidgetHost.startListening deferred past first frame")
+        // `doOnPreDraw` + `post` pushes `startListening()` (Binder IPC +
+        // offscreen RemoteViews inflation, including work-profile widgets)
+        // behind Home's first frame — the same post-first-draw boundary used
+        // for Play Core listener registration in onCreate.
+        pendingStartListeningListener = window.decorView.doOnPreDraw { decor ->
+            pendingStartListeningListener = null
+            decor.post {
+                if (generation != pendingStartListeningGeneration) return@post
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@post
+                startListeningSafely()
+            }
+        }
+    }
+
     private fun stopListeningSafely() {
-        if (!::appWidgetHost.isInitialized) return
+        cancelDeferredStartListening()
+        if (!::appWidgetHost.isInitialized || !isAppWidgetHostListening) return
         try {
             appWidgetHost.stopListening()
+            isAppWidgetHostListening = false
             LauncherDebugLog.event("AppWidgetHost.stopListening")
         } catch (exception: RuntimeException) {
             LauncherDebugLog.failure(exception, "AppWidgetHost.stopListening failed")
@@ -985,12 +1124,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startListeningSafely() {
+        cancelDeferredStartListening()
         if (!::appWidgetHost.isInitialized) return
-        try {
-            appWidgetHost.startListening()
-            LauncherDebugLog.event("AppWidgetHost.startListening")
-        } catch (exception: RuntimeException) {
-            LauncherDebugLog.failure(exception, "AppWidgetHost.startListening failed")
+        if (!isAppWidgetHostListening) {
+            try {
+                appWidgetHost.startListening()
+                isAppWidgetHostListening = true
+                LauncherDebugLog.event("AppWidgetHost.startListening")
+            } catch (exception: RuntimeException) {
+                LauncherDebugLog.failure(exception, "AppWidgetHost.startListening failed")
+            }
         }
         // A provider that reinstalled while the launcher was stopped changed
         // with nobody listening — the providers-changed callback only reaches
@@ -1073,11 +1216,42 @@ class MainActivity : ComponentActivity() {
                 keyboardReservation = state.keyboardReservation,
                 reservationFingerprint = fingerprint,
                 dockLayout = state.dockLayout,
+                landscapeDockPosition = state.landscapeDockPosition,
+                isKeyboardFloating = state.isKeyboardFloating,
                 appListLayout = state.appListLayout,
                 fontScale = config.fontScale,
                 verticalSystemBarsPx = verticalSystemBarsPx,
             ),
         )
+    }
+
+    @VisibleForTesting
+    internal val isBatteryReceiverRegisteredForTest: Boolean
+        get() = batteryReceiverRegistered
+
+    private fun syncBatteryReceiverRegistration(isStarted: Boolean) {
+        val wantRegistered = isStarted && ::viewModel.isInitialized && viewModel.uiState.value.isKioskMode
+        if (wantRegistered && !batteryReceiverRegistered) {
+            isPluggedInFlow.value = isPluggedIn(
+                ContextCompat.registerReceiver(
+                    this,
+                    batteryReceiver,
+                    IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                ),
+            )
+            batteryReceiverRegistered = true
+        } else if (!wantRegistered) {
+            unregisterBatteryReceiver()
+        }
+    }
+
+    private fun unregisterBatteryReceiver() {
+        if (batteryReceiverRegistered) {
+            unregisterReceiver(batteryReceiver)
+            batteryReceiverRegistered = false
+        }
+        isPluggedInFlow.value = false
     }
 
     /**
@@ -1086,6 +1260,16 @@ class MainActivity : ComponentActivity() {
      * screen timeout back the moment either stops being true.
      */
     private fun observeKioskKeepScreenOn() {
+        lifecycleScope.launch {
+            viewModel.uiState
+                .map { it.isKioskMode }
+                .distinctUntilChanged()
+                .collect {
+                    syncBatteryReceiverRegistration(
+                        isStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED),
+                    )
+                }
+        }
         lifecycleScope.launch {
             combine(viewModel.uiState.map { it.isKioskOnScreen }, isPluggedInFlow, ::kioskKeepsScreenOn)
                 .distinctUntilChanged()
@@ -1191,6 +1375,7 @@ class MainActivity : ComponentActivity() {
         val state = viewModel.uiState.value
         if (state.isKioskDisplayShowing && state.isKioskLock) {
             LauncherDebugLog.event("kiosk: unlocked, stepping out")
+            kioskLockEvents.record("unlocked, stepping out")
             viewModel.stepOutOfKiosk()
         }
     }
@@ -1224,6 +1409,38 @@ class MainActivity : ComponentActivity() {
                     }
                 }
         }
+        lifecycleScope.launch {
+            // Resumed only: with an app in front, locking would interrupt it.
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                viewModel.uiState
+                    .map { it.isKioskDisplayShowing && it.isKioskLock }
+                    .distinctUntilChanged()
+                    .collectLatest { lockedDisplay -> if (lockedDisplay) keepKioskLocked() }
+            }
+        }
+    }
+
+    /**
+     * Checks now and then that the device under the showing display is still
+     * locked, and locks it again if not. The lock is otherwise asked for once,
+     * as the display appears, and Android can accept that and still end up
+     * unlocked, or drop the lock later without reporting an unlock; the display
+     * would then sit unlocked for as long as it shows (bug report, 2026-12-26).
+     */
+    private suspend fun keepKioskLocked() {
+        suspend fun isLocked() = withContext(ioDispatcher) { kioskLock.isLocked() }
+        while (true) {
+            delay(kioskLockCheckMs)
+            if (!isLocked()) {
+                delay(KIOSK_UNLOCK_SETTLE_MS)
+                if (!isLocked()) {
+                    kioskLockCheckMs = (kioskLockCheckMs * 2).coerceAtMost(KIOSK_LOCK_CHECK_MAX_MS)
+                    lockKiosk("found unlocked")
+                    continue
+                }
+            }
+            kioskLockCheckMs = KIOSK_LOCK_CHECK_MS
+        }
     }
 
     /**
@@ -1238,9 +1455,12 @@ class MainActivity : ComponentActivity() {
             // a lock skipped for a call would have nothing to retry it when the call ends.
             if (fromScreenOff && kioskLock.takeOwnScreenOff()) {
                 LauncherDebugLog.event("kiosk lock (%s): its own lock's screen-off, not locked again", reason)
+                kioskLockEvents.record("$reason: its own lock's screen-off")
                 return@launch
             }
-            LauncherDebugLog.event("kiosk lock (%s): %s", reason, kioskLock.lock().name)
+            val result = kioskLock.lock().name
+            LauncherDebugLog.event("kiosk lock (%s): %s", reason, result)
+            kioskLockEvents.record("$reason: $result")
         }
 
     // Turns the screen back on over the display after its own relock.
@@ -1393,6 +1613,9 @@ class MainActivity : ComponentActivity() {
         restartingForWallpaperWindowMode = true
         val restart = Intent(this, MainActivity::class.java)
             .putExtra(EXTRA_REOPEN_SETTINGS, true)
+            // Land back where the user was on the page, not at its top.
+            .putExtra(EXTRA_SETTINGS_SCROLL, viewModel.settingsPlace.scroll)
+            .putExtra(EXTRA_SETTINGS_QUERY, viewModel.settingsPlace.query)
             // Hardening for the singleTask launch mode: intent delivery already
             // skips a finishing instance (finish() below runs before
             // startActivity, and only non-finishing activities are eligible for
@@ -1550,7 +1773,9 @@ class MainActivity : ComponentActivity() {
      * lets the misbound sweep judge a work widget whose binding resolved to
      * nothing while the profile was away — the ViewModel's managed-profile
      * receiver bumps the refresh token on exactly those events, so a sweep is
-     * requested on each bump (the initial value is not an event).
+     * requested on each bump (the initial value is not an event). The host
+     * also starts watching for dead taps on the rebuilt work widgets (see
+     * [WorkWidgetTapCheck]).
      */
     private fun observeWorkProfileAvailability() {
         lifecycleScope.launch {
@@ -1558,7 +1783,27 @@ class MainActivity : ComponentActivity() {
                 .map { it.workProfileWidgetRefreshToken }
                 .distinctUntilChanged()
                 .drop(1)
-                .collect { reconcileMisboundWidgets() }
+                .collect {
+                    appWidgetHost.onWorkProfileAvailable()
+                    reconcileMisboundWidgets()
+                }
+        }
+    }
+
+    /**
+     * Re-runs widget reconciliation when [WidgetRestoredReceiver] rewrites
+     * [WidgetStore] while this process is already alive, so `strandedWidgetIds`
+     * and the misbound sweep reflect the newly remapped IDs immediately.
+     */
+    private fun observeWidgetRestore() {
+        lifecycleScope.launch {
+            viewModel.uiState
+                .map { it.widgetRestoreToken }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    reconcileOrphanedWidgets(force = true)
+                }
         }
     }
 
@@ -1586,26 +1831,23 @@ class MainActivity : ComponentActivity() {
     private var hasReconciledWidgets = false
 
     /**
-     * One-shot startup sweep of widget IDs the host has allocated but the
-     * launcher no longer tracks — leaked by crashes / process death mid-add and
-     * by the historical configure-cancel bug — deleting each so its bound
-     * instance is released. Runs off the main thread (the host ID query and
-     * deletes are Binder IPCs) and after home-ready so it never competes with
-     * the cold-start app load. Deferred to here, not `onCreate`, because the
-     * persisted widget set is already published in `uiState` by then.
+     * Startup sweep (and post-restore re-sweep when [force] is true) of widget
+     * IDs the host has allocated vs. what the launcher tracks.
+     *
+     * Runs off the main thread (the host ID query and deletes are Binder IPCs)
+     * and after home-ready so it never competes with the cold-start app load.
      *
      * Deliberately one-directional: it never prunes an ID the launcher tracks
-     * but the host hasn't allocated. A backup restore repopulates the widget
-     * store before the platform's `ACTION_APPWIDGET_HOST_RESTORED` remap
-     * (`WidgetRestoredReceiver`) has run and before providers — which reinstall
-     * asynchronously over minutes to hours — are back, so a widget the user
-     * still wants routinely reads as "not allocated here" during that window.
-     * Deleting on that signal would destroy the restored layout mid-flight.
-     * Instead it *publishes* that set (`setStrandedWidgetIds`) so those widgets
-     * render as re-bindable restore placeholders; nothing is deleted.
+     * but the host hasn't allocated, publishing those IDs via
+     * `setStrandedWidgetIds` so they render as re-bindable restore
+     * placeholders. And while any tracked ID is stranded (the exact state when
+     * the launcher starts after a backup restore before
+     * `ACTION_APPWIDGET_HOST_RESTORED` arrives), orphan deletion is deferred
+     * (see [reconcileHostWidgets]) so platform-restored widget IDs are never
+     * deleted out from under a pending restore broadcast.
      */
-    private fun reconcileOrphanedWidgets() {
-        if (hasReconciledWidgets || !::appWidgetHost.isInitialized) return
+    private fun reconcileOrphanedWidgets(force: Boolean = false) {
+        if ((!force && hasReconciledWidgets) || !::appWidgetHost.isInitialized) return
         hasReconciledWidgets = true
         lifecycleScope.launch(ioDispatcher) {
             val allocatedIds = runCatching { appWidgetHost.appWidgetIds }.getOrElse { exception ->
@@ -1620,7 +1862,7 @@ class MainActivity : ComponentActivity() {
                 return@launch
             }
             val knownWidgetIds = viewModel.uiState.value.widgetIds
-            val orphans = orphanedAllocatedWidgetIds(
+            val reconciliation = reconcileHostWidgets(
                 allocatedIds = allocatedIds,
                 knownWidgetIds = knownWidgetIds,
                 pendingWidgetId = widgetAddFlow.pendingWidgetId,
@@ -1628,17 +1870,8 @@ class MainActivity : ComponentActivity() {
                 // is tracked here, not yet in pendingWidgetId — spare it too.
                 bindingWidgetId = bindingWidgetId,
             )
-            // Widgets the launcher tracks that the host hasn't allocated here —
-            // restore residue. Read only, never deleted (see the KDoc): they
-            // render as re-bindable restore placeholders. Excludes the two
-            // in-flight IDs so an add racing the sweep isn't mislabeled stranded.
-            val allocatedSet = allocatedIds.toHashSet()
-            val stranded = knownWidgetIds.filterTo(mutableSetOf()) { id ->
-                id != AppWidgetManager.INVALID_APPWIDGET_ID &&
-                    id != widgetAddFlow.pendingWidgetId &&
-                    id != bindingWidgetId &&
-                    id !in allocatedSet
-            }
+            val orphans = reconciliation.orphansToDelete
+            val stranded = reconciliation.strandedIds
             if (orphans.isNotEmpty()) {
                 LauncherDebugLog.event("widget reconciliation deleting %s orphaned ids=%s", orphans.size, orphans)
                 orphans.forEach { id ->
@@ -1652,6 +1885,20 @@ class MainActivity : ComponentActivity() {
                                 id,
                             )
                         }
+                }
+            } else if (stranded.isNotEmpty()) {
+                val deferredOrphans = orphanedAllocatedWidgetIds(
+                    allocatedIds = allocatedIds,
+                    knownWidgetIds = knownWidgetIds,
+                    pendingWidgetId = widgetAddFlow.pendingWidgetId,
+                    bindingWidgetId = bindingWidgetId,
+                )
+                if (deferredOrphans.isNotEmpty()) {
+                    LauncherDebugLog.event(
+                        "widget reconciliation deferring %s orphan delete(s) while %s widget(s) are stranded",
+                        deferredOrphans.size,
+                        stranded.size,
+                    )
                 }
             }
             // forgetWidgetSize and the stranded publish touch main-thread-confined
@@ -1718,41 +1965,64 @@ class MainActivity : ComponentActivity() {
                 val state = viewModel.uiState.value
                 val personalUser = Process.myUserHandle()
                 val launcherApps = getSystemService<LauncherApps>()
+                val userManager = getSystemService<UserManager>()
                 val candidates = state.widgetIds.filter { id ->
                     id != AppWidgetManager.INVALID_APPWIDGET_ID &&
                         id != widgetAddFlow.pendingWidgetId &&
                         id != bindingWidgetId
                 }
+                val restoreRenumberingPending = try {
+                    isRestoreRenumberingPending(
+                        allocatedIds = appWidgetHost.appWidgetIds,
+                        knownWidgetIds = state.widgetIds,
+                        pendingWidgetId = widgetAddFlow.pendingWidgetId,
+                        bindingWidgetId = bindingWidgetId,
+                    )
+                } catch (exception: RuntimeException) {
+                    // Can't tell, so release nothing this run.
+                    LauncherDebugLog.failure(exception, "misbound sweep: failed to read allocated ids")
+                    true
+                }
+                if (restoreRenumberingPending) {
+                    LauncherDebugLog.event("misbound sweep releasing nothing until restored widget ids are renumbered")
+                }
                 // Explicit kind only — null for a legacy record, which is then
                 // skipped (see the KDocs).
                 val recordProfileKind: (Int) -> WidgetProfileKind? = { id -> viewModel.widgetProviderRecord(id)?.profileKind }
-                // Classified by the same rule the record was written with
-                // (widgetProfileKind), so a private-space binding compares
-                // equal to the record a private-space widget was written with
-                // and unequal to a personal one.
+                // Snapshot each candidate's AppWidgetProviderInfo once so both
+                // profile-kind comparison and legacy-record backfill see the
+                // same binding without repeating the Binder IPC.
+                val boundInfos = HashMap<Int, AppWidgetProviderInfo?>(candidates.size)
                 val boundProfileKind: (Int) -> WidgetProfileKind? = { id ->
-                    try {
-                        appWidgetManager.getAppWidgetInfo(id)?.profile
-                            ?.let { profile -> launcherApps.widgetProfileKind(profile, personalUser) }
+                    val info = try {
+                        appWidgetManager.getAppWidgetInfo(id)
                     } catch (exception: RuntimeException) {
                         // A Binder or profile transition mid-query; unknown for
                         // this run, re-checked on the next.
                         LauncherDebugLog.failure(exception, "misbound sweep: getAppWidgetInfo failed id=%s", id)
                         null
                     }
+                    boundInfos[id] = info
+                    info?.profile?.let { profile -> launcherApps.widgetProfileKind(profile, personalUser) }
                 }
-                // The non-destructive half (restoreOfferChanges) offers a work
-                // record whose binding resolves to nothing restore while its
-                // provider is installed in an available work profile, and
-                // withdraws the offer once the binding resolves. Providers
-                // installed in the non-personal profiles count only while
-                // *every* such profile is unlocked and unpaused: a valid work
-                // binding resolves to nothing while its own profile is away,
-                // and the record doesn't say which profile that is. Read once
-                // per sweep, lazily, so a sweep with no unresolved work record
-                // queries no profile at all; a wrong offer costs nothing but a
-                // placeholder that the next sweep reclaims.
-                val userManager = getSystemService<UserManager>()
+                // The non-destructive half (restoreOfferChanges) offers a
+                // personal or work record whose binding resolves to nothing
+                // restore while its provider is installed in an available
+                // matching profile, and withdraws the offer once the binding
+                // resolves. Personal providers are always unlocked; work
+                // providers count only while *every* managed profile is
+                // unlocked and unpaused. Both sets are queried lazily, once
+                // per sweep, only when an unresolved widget of that kind exists.
+                val personalProviders: Set<ComponentName> by lazy(LazyThreadSafetyMode.NONE) {
+                    try {
+                        appWidgetManager.getInstalledProvidersForProfile(personalUser)
+                            .map { info -> info.provider }
+                            .toHashSet()
+                    } catch (exception: RuntimeException) {
+                        LauncherDebugLog.failure(exception, "misbound sweep: personal providers unavailable")
+                        emptySet()
+                    }
+                }
                 val workProviders: Set<ComponentName> by lazy(LazyThreadSafetyMode.NONE) {
                     val profiles = try {
                         launcherApps?.profiles.orEmpty()
@@ -1792,6 +2062,10 @@ class MainActivity : ComponentActivity() {
                     workProviderHasReturned = { id ->
                         viewModel.widgetProviderRecord(id)?.component?.let { component -> component in workProviders } ?: false
                     },
+                    personalProviderHasReturned = { id ->
+                        viewModel.widgetProviderRecord(id)?.component?.let { component -> component in personalProviders } ?: false
+                    },
+                    restoreRenumberingPending = restoreRenumberingPending,
                 )
                 val released = decisions.release.filterTo(mutableSetOf()) { id ->
                     runCatching { appWidgetHost.deleteAppWidgetId(id) }
@@ -1799,6 +2073,31 @@ class MainActivity : ComponentActivity() {
                             LauncherDebugLog.failure(exception, "misbound sweep: failed to release id=%s", id)
                         }
                         .isSuccess
+                }
+                // Backfill missing or same-device legacy (profileKind == null)
+                // provider records on live, non-misbound widgets so future
+                // backup restores have complete provider and profile-kind data.
+                val remainingStranded = (state.strandedWidgetIds + released + decisions.offer) - decisions.reclaim.toSet()
+                val backfills = mutableListOf<Pair<Int, WidgetProviderRecord>>()
+                // Not while renumbering is pending: the binding may be another widget's.
+                for (id in if (restoreRenumberingPending) emptyList() else candidates) {
+                    if (id in decisions.release || id in remainingStranded) continue
+                    val info = boundInfos[id] ?: continue
+                    val existing = viewModel.widgetProviderRecord(id)
+                    if (existing != null && existing.profileKind != null) continue
+                    val profile = info.profile ?: personalUser
+                    val serial = try {
+                        userManager?.getSerialNumberForUser(profile) ?: 0L
+                    } catch (exception: RuntimeException) {
+                        LauncherDebugLog.failure(exception, "misbound sweep: serial unavailable for profile=%s", profile.hashCode())
+                        continue
+                    }
+                    val kind = launcherApps.widgetProfileKind(profile, personalUser)
+                    if (existing != null && (kind == null || existing.component != info.provider || existing.profileSerial != serial)) {
+                        continue
+                    }
+                    val label = info.loadLabel(packageManager)?.takeIf { it.isNotBlank() } ?: info.provider.packageName
+                    backfills += id to WidgetProviderRecord(info.provider, serial, label, profileKind = kind)
                 }
                 if (decisions.release.isNotEmpty()) {
                     LauncherDebugLog.event("misbound sweep released %s of %s ids=%s", released.size, decisions.release.size, decisions.release)
@@ -1809,11 +2108,12 @@ class MainActivity : ComponentActivity() {
                 if (decisions.reclaim.isNotEmpty()) {
                     LauncherDebugLog.event("misbound sweep reclaiming ids=%s", decisions.reclaim)
                 }
-                if (released.isEmpty() && decisions.offer.isEmpty() && decisions.reclaim.isEmpty()) return@launch
+                if (released.isEmpty() && decisions.offer.isEmpty() && decisions.reclaim.isEmpty() && backfills.isEmpty()) return@launch
                 withContext(Dispatchers.Main) {
                     released.forEach { id -> appWidgetHost.forgetWidgetSize(id) }
                     viewModel.addStrandedWidgetIds(released + decisions.offer)
                     viewModel.removeStrandedWidgetIds(decisions.reclaim.toSet())
+                    backfills.forEach { (id, record) -> viewModel.backfillWidgetProvider(id, record) }
                 }
             } finally {
                 withContext(NonCancellable + Dispatchers.Main) {
@@ -1831,6 +2131,12 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(KEY_PENDING_WIDGET_FOR_HOME, viewModel.isPendingWidgetForHome)
         outState.putInt(KEY_PENDING_WIDGET_SPAN, viewModel.pendingWidgetDefaultSpan ?: 0)
         outState.putBoolean(KEY_ASKING_FOR_KIOSK_LOCK, askingForKioskLock)
+        // A switch waiting on a grant in Android's settings, which can outlast
+        // this activity (a rotation, or the process reclaimed meanwhile).
+        permissionAsker.waitingState?.let { (permission, switch) ->
+            outState.putString(KEY_PERMISSION_WAITING, permission)
+            outState.putString(KEY_PERMISSION_WAITING_SWITCH, switch)
+        }
         super.onSaveInstanceState(outState)
         LauncherDebugLog.event("MainActivity.onSaveInstanceState afterSuper outState=%s", outState.debugSummary())
     }
@@ -1893,11 +2199,15 @@ class MainActivity : ComponentActivity() {
             level,
             level.trimMemoryDescription(),
         )
-        // Only the UI-hidden and background levels trim. The foreground levels
-        // (RUNNING_MODERATE and friends) arrive while the launcher is on screen,
-        // where the cache is doing the job it is sized for and dropping it would
-        // re-rasterize icons the user is looking at.
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && ::viewModel.isInitialized) {
+        // Only trim on background memory-pressure levels above UI_HIDDEN.
+        // Foreground levels (RUNNING_MODERATE and friends) arrive while the
+        // launcher is on screen; TRIM_MEMORY_UI_HIDDEN arrives right before
+        // onStop on every departure, where onStop already runs
+        // persistIconSnapshot() followed by trimIconCacheToPriority() (and
+        // skips trimming across activity recreations). Trimming here at
+        // UI_HIDDEN ran the 500-app priority scan twice per departure and
+        // trimmed before the snapshot.
+        if (level > ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && ::viewModel.isInitialized) {
             viewModel.trimIconCacheToPriority()
         }
     }
@@ -2288,6 +2598,48 @@ class MainActivity : ComponentActivity() {
 
     private fun expandNotificationShade() {
         NotificationShade.expand(this)
+    }
+
+    private fun askFor(permission: String, switch: PermissionSwitch, launcher: ActivityResultLauncher<String>) {
+        lifecycleScope.launch {
+            // Both are Binder calls to the permission service.
+            val (granted, rationale) = withContext(ioDispatcher) {
+                hasPermission(permission) to shouldShowRequestPermissionRationale(permission)
+            }
+            permissionAsker.ask(permission, switch.name, granted, rationale) { launcher.launch(permission) }
+        }
+    }
+
+    private fun checkReturnFromPermissionSettings() {
+        val (permission, switch) = permissionAsker.takeReturnFromSettings() ?: return
+        lifecycleScope.launch {
+            val granted = withContext(ioDispatcher) { hasPermission(permission) }
+            LauncherDebugLog.event("back from app settings granted=%s", granted)
+            permissionAsker.onResult(switch, granted)
+        }
+    }
+
+    private fun loadPermissionAsks() {
+        lifecycleScope.launch {
+            val (preferences, asked) = withContext(ioDispatcher) {
+                val preferences = getSharedPreferences(PERMISSION_ASKS_PREFERENCES, MODE_PRIVATE)
+                preferences to preferences.all.keys.toSet()
+            }
+            permissionAsksPreferences = preferences
+            permissionAsker.load(asked)
+        }
+    }
+
+    /** Type Launcher's page in Android's settings, where a denied permission can still be allowed. */
+    private fun openPermissionSettings() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        try {
+            startActivity(intent)
+            Toast.makeText(this, R.string.permission_allow_in_settings, Toast.LENGTH_LONG).show()
+        } catch (exception: ActivityNotFoundException) {
+            // Some builds have no app info page; the switch stays off, as before.
+            LauncherDebugLog.failure(exception, "app settings page missing")
+        }
     }
 
     private fun hasPermission(permission: String): Boolean =
