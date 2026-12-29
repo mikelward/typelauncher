@@ -1458,6 +1458,8 @@ private val KNOWN_PACKAGES = listOf(
     AppCategory.Phone to """ com.isoton.lebara """,
     // Cinemas (maintainer, 2026-11-24): tickets, as Events.
     AppCategory.Events to """ com.myvue.app """,
+    // Hyde Park Winter Wonderland (maintainer, 2026-12-29), as Google Play has it.
+    AppCategory.Events to """ com.hpww.winterwonderland """,
     AppCategory.Health to """ com.ultrahuman.android """,
     AppCategory.Home to """ com.zoopla.activity """,
     // Tile trackers, beside Find My Device.
