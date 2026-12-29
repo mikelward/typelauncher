@@ -215,6 +215,10 @@ class KnownAppsTest {
             assertEquals(label, category, knownAppCategory("com.example.nf", label))
         }
         assertEquals(AppCategory.Design, knownAppCategory("com.lemon.lvoverseas"))
+        // Hyde Park Winter Wonderland (maintainer, 2026-12-29), by package: the
+        // same words name wallpapers and puzzles too.
+        assertEquals(AppCategory.Events, knownAppCategory("com.hpww.winterwonderland", "Winter Wonderland"))
+        assertNull(knownAppCategory("com.example.ww", "Winter Wonderland"))
         assertEquals(AppCategory.Photos, knownAppCategory("com.google.android.apps.photos"))
         // Brands are whole words.
         assertNull(knownAppCategory("com.example.r", "Unified Remote"))
