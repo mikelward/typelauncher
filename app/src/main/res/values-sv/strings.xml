@@ -228,6 +228,8 @@
     <string name="contact_action_message">Meddelande</string>
     <string name="contact_action_email">E-post</string>
     <string name="contact_actions_open_contact">Öppna kontakten</string>
+    <string name="contact_action_needs_phone_permission">Tillåt behörigheten Telefon för att ringa samtalet</string>
+    <string name="contact_action_failed">Det går inte att öppna detta just nu</string>
     <string name="contact_actions_choose_number">Välj ett nummer</string>
     <string name="contact_action_favorite">Favorit</string>
     <string name="contact_action_unfavorite">Ta bort favorit</string>

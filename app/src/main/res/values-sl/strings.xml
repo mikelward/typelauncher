@@ -230,6 +230,8 @@
     <string name="contact_action_message">Sporočilo</string>
     <string name="contact_action_email">E-pošta</string>
     <string name="contact_actions_open_contact">Odpri stik</string>
+    <string name="contact_action_needs_phone_permission">Za ta klic omogočite dovoljenje za telefon</string>
+    <string name="contact_action_failed">Tega trenutno ni mogoče odpreti</string>
     <string name="contact_actions_choose_number">Izberite številko</string>
     <string name="contact_action_favorite">Priljubljeno</string>
     <string name="contact_action_unfavorite">Odstrani iz priljubljenih</string>

@@ -227,6 +227,8 @@
     <string name="contact_action_message">SMS</string>
     <string name="contact_action_email">Ímeèlì</string>
     <string name="contact_actions_open_contact">Ṣí olùbáṣepọ̀</string>
+    <string name="contact_action_needs_phone_permission">Fún ìgbàláàyè Fóònù láti ṣe ìpè yìí</string>
+    <string name="contact_action_failed">Kò ṣeé ṣí èyí báyìí</string>
     <string name="contact_actions_choose_number">Yan nọ́mbà kan</string>
     <string name="contact_action_favorite">Àyànfẹ́</string>
     <string name="contact_action_unfavorite">Yọ kúrò nínú àyànfẹ́</string>

@@ -228,6 +228,8 @@
     <string name="contact_action_message">বাৰ্তা</string>
     <string name="contact_action_email">ইমেইল</string>
     <string name="contact_actions_open_contact">সম্পৰ্ক খোলক</string>
+    <string name="contact_action_needs_phone_permission">এই কলটো কৰিবলৈ ফ’নৰ অনুমতি দিয়ক</string>
+    <string name="contact_action_failed">এইটো এতিয়া খুলিব নোৱাৰি</string>
     <string name="contact_actions_choose_number">এটা নম্বৰ বাছনি কৰক</string>
     <string name="contact_action_favorite">প্ৰিয়</string>
     <string name="contact_action_unfavorite">প্ৰিয়ৰ পৰা আঁতৰাওক</string>

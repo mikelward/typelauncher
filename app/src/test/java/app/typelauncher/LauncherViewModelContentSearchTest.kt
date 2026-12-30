@@ -31,6 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.shadows.ShadowContentResolver
 
 /**
@@ -402,6 +403,55 @@ class LauncherViewModelContentSearchTest {
         assertEquals("vnd.android.cursor.item/vnd.com.whatsapp.voip.call", started.type)
         assertTrue(started.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
         assertEquals(0, started.flags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+    }
+
+    @Test
+    fun appCallAsksForThePhonePermissionThenStarts() {
+        val viewModel = viewModelWithOpenSheet()
+        val application = shadowOf(context as android.app.Application)
+
+        viewModel.onContactActionSelected(appCallAction())
+        idle()
+
+        assertNull("Android would refuse the start without the permission", application.nextStartedActivity)
+        assertNotNull("The sheet stays up behind the prompt", viewModel.uiState.value.contactActionsMode)
+
+        application.grantPermissions(Manifest.permission.CALL_PHONE)
+        viewModel.onCallPermissionResult(granted = true)
+        idle()
+
+        assertEquals("vnd.android.cursor.item/vnd.com.whatsapp.voip.call", application.nextStartedActivity.type)
+        assertNull("Acting closes the sheet", viewModel.uiState.value.contactActionsMode)
+    }
+
+    @Test
+    fun refusedAppCallSaysWhatItNeeds() {
+        ShadowToast.reset()
+        val viewModel = viewModelWithOpenSheet()
+
+        viewModel.onContactActionSelected(appCallAction())
+        viewModel.onCallPermissionResult(granted = false)
+        idle()
+
+        assertNull(shadowOf(context as android.app.Application).nextStartedActivity)
+        assertEquals(
+            context.getString(R.string.contact_action_needs_phone_permission),
+            ShadowToast.getTextOfLatestToast(),
+        )
+    }
+
+    @Test
+    fun contactActionThatCannotStartSaysSo() {
+        ShadowToast.reset()
+        val viewModel = viewModelWithOpenSheet()
+        shadowOf(context as android.app.Application).grantPermissions(Manifest.permission.CALL_PHONE)
+        shadowOf(context as android.app.Application).checkActivities(true)
+
+        viewModel.onContactActionSelected(appCallAction())
+        idle()
+
+        assertEquals(context.getString(R.string.contact_action_failed), ShadowToast.getTextOfLatestToast())
+        assertNotNull("The sheet stays for another choice", viewModel.uiState.value.contactActionsMode)
     }
 
     @Test
@@ -2038,6 +2088,22 @@ class LauncherViewModelContentSearchTest {
     private fun drain(io: QueueDispatcher?) {
         if (io == null) idle() else settle(io)
     }
+
+    /** WhatsApp's voice call: its activity demands CALL_PHONE of whoever starts it. */
+    private fun appCallAction() = ContactAction(
+        label = "Voice call",
+        detail = null,
+        isDefault = false,
+        kind = ContactActionKind.Launch(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(
+                    Uri.parse("content://com.android.contacts/data/202"),
+                    "vnd.android.cursor.item/vnd.com.whatsapp.voip.call",
+                )
+                .setPackage("com.whatsapp"),
+            Manifest.permission.CALL_PHONE,
+        ),
+    )
 
     private fun callAction(number: String) = ContactAction(
         label = "Mobile",

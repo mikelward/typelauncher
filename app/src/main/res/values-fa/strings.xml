@@ -228,6 +228,8 @@
     <string name="contact_action_message">پیام</string>
     <string name="contact_action_email">ایمیل</string>
     <string name="contact_actions_open_contact">باز کردن مخاطب</string>
+    <string name="contact_action_needs_phone_permission">برای برقراری این تماس، مجوز تلفن را بدهید</string>
+    <string name="contact_action_failed">اکنون نمی‌توان این را باز کرد</string>
     <string name="contact_actions_choose_number">یک شماره انتخاب کنید</string>
     <string name="contact_action_favorite">موردعلاقه</string>
     <string name="contact_action_unfavorite">حذف از موردعلاقه‌ها</string>

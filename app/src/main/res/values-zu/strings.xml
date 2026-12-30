@@ -228,6 +228,8 @@
     <string name="contact_action_message">Umlayezo</string>
     <string name="contact_action_email">I-imeyili</string>
     <string name="contact_actions_open_contact">Vula othintana naye</string>
+    <string name="contact_action_needs_phone_permission">Nika imvume Yefoni ukuze wenze le kholi</string>
+    <string name="contact_action_failed">Ayikwazi ukuvula lokhu manje</string>
     <string name="contact_actions_choose_number">Khetha inombolo</string>
     <string name="contact_action_favorite">Intandokazi</string>
     <string name="contact_action_unfavorite">Susa kuzintandokazi</string>

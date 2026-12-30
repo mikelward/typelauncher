@@ -228,6 +228,8 @@
     <string name="contact_action_message">Mag-message</string>
     <string name="contact_action_email">Mag-email</string>
     <string name="contact_actions_open_contact">Buksan ang contact</string>
+    <string name="contact_action_needs_phone_permission">Payagan ang pahintulot sa Telepono para magawa ang tawag na ito</string>
+    <string name="contact_action_failed">Hindi ito mabuksan ngayon</string>
     <string name="contact_actions_choose_number">Pumili ng numero</string>
     <string name="contact_action_favorite">Paborito</string>
     <string name="contact_action_unfavorite">Alisin sa paborito</string>

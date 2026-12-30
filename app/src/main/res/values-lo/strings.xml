@@ -227,6 +227,8 @@
     <string name="contact_action_message">ຂໍ້ຄວາມ</string>
     <string name="contact_action_email">ອີເມວ</string>
     <string name="contact_actions_open_contact">ເປີດລາຍຊື່ຜູ້ຕິດຕໍ່</string>
+    <string name="contact_action_needs_phone_permission">ອະນຸຍາດສິດໂທລະສັບເພື່ອໂທສາຍນີ້</string>
+    <string name="contact_action_failed">ບໍ່ສາມາດເປີດອັນນີ້ໄດ້ໃນຕອນນີ້</string>
     <string name="contact_actions_choose_number">ເລືອກເບີ</string>
     <string name="contact_action_favorite">ລາຍການທີ່ມັກ</string>
     <string name="contact_action_unfavorite">ລຶບອອກຈາກລາຍການທີ່ມັກ</string>

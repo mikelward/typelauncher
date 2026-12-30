@@ -227,6 +227,8 @@
     <string name="contact_action_message">សារ</string>
     <string name="contact_action_email">អ៊ីមែល</string>
     <string name="contact_actions_open_contact">បើកទំនាក់ទំនង</string>
+    <string name="contact_action_needs_phone_permission">អនុញ្ញាតការអនុញ្ញាតទូរសព្ទ ដើម្បីធ្វើការហៅនេះ</string>
+    <string name="contact_action_failed">មិនអាចបើកវាឥឡូវបានទេ</string>
     <string name="contact_actions_choose_number">ជ្រើសរើសលេខ</string>
     <string name="contact_action_favorite">សំណព្វ</string>
     <string name="contact_action_unfavorite">ដកចេញពីសំណព្វ</string>

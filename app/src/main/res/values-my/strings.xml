@@ -227,6 +227,8 @@
     <string name="contact_action_message">မက်ဆေ့ဂျ်</string>
     <string name="contact_action_email">အီးမေးလ်</string>
     <string name="contact_actions_open_contact">အဆက်အသွယ် ဖွင့်ရန်</string>
+    <string name="contact_action_needs_phone_permission">ဤဖုန်းခေါ်ဆိုမှုကို ပြုလုပ်ရန် ဖုန်းခွင့်ပြုချက်ပေးပါ</string>
+    <string name="contact_action_failed">၎င်းကို ယခု ဖွင့်၍မရပါ</string>
     <string name="contact_actions_choose_number">နံပါတ်တစ်ခု ရွေးပါ</string>
     <string name="contact_action_favorite">အနှစ်သက်ဆုံး</string>
     <string name="contact_action_unfavorite">အနှစ်သက်ဆုံးမှ ဖယ်ရှားရန်</string>

@@ -230,6 +230,8 @@
     <string name="contact_action_message">Správa</string>
     <string name="contact_action_email">E-mail</string>
     <string name="contact_actions_open_contact">Otvoriť kontakt</string>
+    <string name="contact_action_needs_phone_permission">Ak chcete uskutočniť tento hovor, povoľte povolenie Telefón</string>
+    <string name="contact_action_failed">Teraz to nie je možné otvoriť</string>
     <string name="contact_actions_choose_number">Vyberte číslo</string>
     <string name="contact_action_favorite">Obľúbené</string>
     <string name="contact_action_unfavorite">Odstrániť z obľúbených</string>

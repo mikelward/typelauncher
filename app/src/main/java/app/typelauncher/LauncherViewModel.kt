@@ -637,7 +637,7 @@ internal class LauncherViewModel(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     val requestCallPermission: SharedFlow<Unit> = _requestCallPermission.asSharedFlow()
-    private var pendingCallNumber: String? = null
+    private var pendingCallAction: ContactActionKind? = null
 
     // The phone's default dialer package, refreshed off the main thread every
     // time a contact's actions resolve — the only gate to a Call tap — so the
@@ -1961,7 +1961,7 @@ internal class LauncherViewModel(
         //
         // The third flag covers the gap the parked-number checks leave on the
         // granted path: the permission result is dispatched before onResume, and
-        // it clears pendingCallNumber before starting the placement, so by the
+        // it clears pendingCallAction before starting the placement, so by the
         // time this runs the only trace of the still-unfinished Call tap is the
         // placement itself. Superseding its token here would discard its result
         // — and with it the dialer fallback owed when Telecom won't take the
@@ -1969,7 +1969,7 @@ internal class LauncherViewModel(
         // these mean "the user never actually left", and a resume from Overview
         // or a notification while an ordinary tap's placement is pending is the
         // user leaving, which should supersede it like any other navigation.
-        if (pendingWriteContactsAction != null || pendingCallNumber != null || isPlacingPermissionGrantedCall) {
+        if (pendingWriteContactsAction != null || pendingCallAction != null || isPlacingPermissionGrantedCall) {
             if (state.isRecentsOpen) {
                 _uiState.update { it.copy(isRecentsOpen = false) }
                 LauncherDebugLog.event("closeSecondaryTrayOnResume tray-only (permission pending)")
@@ -3177,29 +3177,50 @@ internal class LauncherViewModel(
 
     /**
      * Dispatches a chosen quick action. A [ContactActionKind.Launch] (SMS,
-     * email, or a third-party contact row) starts straight away. A
+     * email, or a third-party contact row) starts straight away, unless its app
+     * demands `CALL_PHONE` of the caller, as WhatsApp does for a call. A
      * [ContactActionKind.Call] places the call itself, which needs
      * `CALL_PHONE`: when it is already granted the call is placed now,
-     * otherwise the number is parked and the Activity is asked to request the
+     * otherwise the action is parked and the Activity is asked to request the
      * permission (see [onCallPermissionResult]) — nothing is dispatched yet
      * in that case, so the sheet stays up behind the prompt.
      */
     fun onContactActionSelected(action: ContactAction) {
         when (val kind = action.kind) {
             is ContactActionKind.Launch -> {
-                LauncherDebugLog.event("onContactActionSelected launch=%s", kind.intent.debugSummary())
-                if (!tryStartContactAction(kind.intent)) return
-                finishContactAction()
+                LauncherDebugLog.event(
+                    "onContactActionSelected launch=%s requires=%s",
+                    kind.intent.debugSummary(),
+                    kind.permission,
+                )
+                if (kind.permission == Manifest.permission.CALL_PHONE && !hasCallPhonePermission()) {
+                    requestCallPermissionFor(kind)
+                } else {
+                    startContactApp(kind.intent)
+                }
             }
             is ContactActionKind.Call -> {
                 if (hasCallPhonePermission()) {
                     placeCall(kind.number)
                 } else {
-                    LauncherDebugLog.event("onContactActionSelected requesting CALL_PHONE")
-                    pendingCallNumber = kind.number
-                    _requestCallPermission.tryEmit(Unit)
+                    requestCallPermissionFor(kind)
                 }
             }
+        }
+    }
+
+    private fun requestCallPermissionFor(kind: ContactActionKind) {
+        LauncherDebugLog.event("onContactActionSelected requesting CALL_PHONE")
+        pendingCallAction = kind
+        _requestCallPermission.tryEmit(Unit)
+    }
+
+    /** Starts a contact action in its own app, saying so when it can't be. */
+    private fun startContactApp(intent: Intent) {
+        if (tryStartContactAction(intent)) {
+            finishContactAction()
+        } else {
+            Toast.makeText(app, R.string.contact_action_failed, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -3207,16 +3228,26 @@ internal class LauncherViewModel(
      * Continues a call that was waiting on the `CALL_PHONE` prompt: places it
      * with [placeCall] when granted, or falls back to opening the dialer with
      * the number pre-filled when refused, so a Call tap is never a dead end.
+     * A call through another app has no such fallback, so a refusal says what
+     * it needs; Android stops prompting after repeated refusals, and without
+     * the message the tap would then do nothing visible.
      */
     fun onCallPermissionResult(granted: Boolean) {
-        val number = pendingCallNumber ?: return
-        pendingCallNumber = null
+        val action = pendingCallAction ?: return
+        pendingCallAction = null
         LauncherDebugLog.event("onCallPermissionResult granted=%s", granted)
-        if (granted) {
-            placeCall(number, fromPermissionGrant = true)
-        } else {
-            if (!handOffToDialer(number)) return
-            finishContactAction()
+        when (action) {
+            is ContactActionKind.Call -> if (granted) {
+                placeCall(action.number, fromPermissionGrant = true)
+            } else {
+                if (!handOffToDialer(action.number)) return
+                finishContactAction()
+            }
+            is ContactActionKind.Launch -> if (granted) {
+                startContactApp(action.intent)
+            } else {
+                Toast.makeText(app, R.string.contact_action_needs_phone_permission, Toast.LENGTH_LONG).show()
+            }
         }
     }
 

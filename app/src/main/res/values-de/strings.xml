@@ -228,6 +228,8 @@
     <string name="contact_action_message">Nachricht</string>
     <string name="contact_action_email">E-Mail</string>
     <string name="contact_actions_open_contact">Kontakt öffnen</string>
+    <string name="contact_action_needs_phone_permission">Erlaube die Berechtigung „Telefon“, um diesen Anruf zu tätigen</string>
+    <string name="contact_action_failed">Das kann gerade nicht geöffnet werden</string>
     <string name="contact_actions_choose_number">Nummer auswählen</string>
     <string name="contact_action_favorite">Favorit</string>
     <string name="contact_action_unfavorite">Favorit entfernen</string>

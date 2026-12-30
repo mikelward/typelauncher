@@ -228,6 +228,8 @@
     <string name="contact_action_message">Ujumbe</string>
     <string name="contact_action_email">Barua pepe</string>
     <string name="contact_actions_open_contact">Fungua anwani</string>
+    <string name="contact_action_needs_phone_permission">Toa ruhusa ya Simu ili upige simu hii</string>
+    <string name="contact_action_failed">Haiwezekani kufungua hii sasa</string>
     <string name="contact_actions_choose_number">Chagua nambari</string>
     <string name="contact_action_favorite">Kipendwa</string>
     <string name="contact_action_unfavorite">Ondoa kwenye vipendwa</string>

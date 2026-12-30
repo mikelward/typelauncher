@@ -227,6 +227,8 @@
     <string name="contact_action_message">Pesan</string>
     <string name="contact_action_email">Email</string>
     <string name="contact_actions_open_contact">Buka kontak</string>
+    <string name="contact_action_needs_phone_permission">Izinkan akses Telepon untuk melakukan panggilan ini</string>
+    <string name="contact_action_failed">Tidak dapat membukanya sekarang</string>
     <string name="contact_actions_choose_number">Pilih nomor</string>
     <string name="contact_action_favorite">Favorit</string>
     <string name="contact_action_unfavorite">Hapus dari favorit</string>

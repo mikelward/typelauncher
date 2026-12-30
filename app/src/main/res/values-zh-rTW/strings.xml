@@ -227,6 +227,8 @@
     <string name="contact_action_message">訊息</string>
     <string name="contact_action_email">電子郵件</string>
     <string name="contact_actions_open_contact">開啟聯絡人</string>
+    <string name="contact_action_needs_phone_permission">請授予電話權限以撥打這通電話</string>
+    <string name="contact_action_failed">目前無法開啟</string>
     <string name="contact_actions_choose_number">選擇號碼</string>
     <string name="contact_action_favorite">收藏</string>
     <string name="contact_action_unfavorite">取消收藏</string>

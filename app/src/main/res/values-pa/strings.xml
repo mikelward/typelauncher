@@ -228,6 +228,8 @@
     <string name="contact_action_message">ਸੁਨੇਹਾ</string>
     <string name="contact_action_email">ਈਮੇਲ</string>
     <string name="contact_actions_open_contact">ਸੰਪਰਕ ਖੋਲ੍ਹੋ</string>
+    <string name="contact_action_needs_phone_permission">ਇਹ ਕਾਲ ਕਰਨ ਲਈ ਫ਼ੋਨ ਦੀ ਇਜਾਜ਼ਤ ਦਿਓ</string>
+    <string name="contact_action_failed">ਇਹ ਹਾਲੇ ਨਹੀਂ ਖੁੱਲ੍ਹ ਸਕਦਾ</string>
     <string name="contact_actions_choose_number">ਨੰਬਰ ਚੁਣੋ</string>
     <string name="contact_action_favorite">ਮਨਪਸੰਦ</string>
     <string name="contact_action_unfavorite">ਮਨਪਸੰਦ ਵਿੱਚੋਂ ਹਟਾਓ</string>

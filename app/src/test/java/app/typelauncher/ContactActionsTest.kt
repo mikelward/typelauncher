@@ -1,5 +1,6 @@
 package app.typelauncher
 
+import android.Manifest
 import android.accounts.AccountManager
 import android.accounts.AuthenticatorDescription
 import android.content.ContentProvider
@@ -385,7 +386,7 @@ class ContactActionsTest {
         val whatsappMessage = "vnd.android.cursor.item/vnd.com.whatsapp.profile"
         val whatsappCall = "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
         registerAppRow("com.whatsapp", "WhatsApp", dataId = 201, mimeType = whatsappMessage)
-        registerAppRow("com.whatsapp", "WhatsApp", dataId = 202, mimeType = whatsappCall)
+        registerAppRow("com.whatsapp", "WhatsApp", dataId = 202, mimeType = whatsappCall, permission = Manifest.permission.CALL_PHONE)
         registerDataProvider(
             phone("+1-555-0100", Phone.TYPE_MOBILE, superPrimary = true),
             custom(dataId = 201, mimeType = whatsappMessage, account = "com.whatsapp", summary = "Message"),
@@ -402,6 +403,11 @@ class ContactActionsTest {
         val firstAction = whatsapp.actions.first().kind as ContactActionKind.Launch
         assertEquals(Intent.ACTION_VIEW, firstAction.intent.action)
         assertEquals(whatsappMessage, firstAction.intent.type)
+        assertEquals(
+            "Each action carries the permission its own activity demands",
+            listOf(null, Manifest.permission.CALL_PHONE),
+            whatsapp.actions.map { (it.kind as ContactActionKind.Launch).permission },
+        )
         // The intent is targeted at the account's package so it launches the real
         // app instead of the system chooser.
         assertEquals("com.whatsapp", firstAction.intent.`package`)
@@ -554,7 +560,13 @@ class ContactActionsTest {
     }
 
     /** Registers a resolver for the exact intent the resolver builds: ACTION_VIEW + data + type, targeted at [packageName]. */
-    private fun registerAppRow(packageName: String, label: String, dataId: Long, mimeType: String) {
+    private fun registerAppRow(
+        packageName: String,
+        label: String,
+        dataId: Long,
+        mimeType: String,
+        permission: String? = null,
+    ) {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(ContentUris.withAppendedId(ContactsContract.Data.CONTENT_URI, dataId), mimeType)
             .setPackage(packageName)
@@ -563,6 +575,7 @@ class ContactActionsTest {
             activityInfo = ActivityInfo().apply {
                 this.packageName = packageName
                 name = "$packageName.ContactActivity"
+                this.permission = permission
             }
         }
         shadowOf(context.packageManager).addResolveInfoForIntent(intent, resolveInfo)

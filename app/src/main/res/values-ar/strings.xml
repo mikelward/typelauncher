@@ -232,6 +232,8 @@
     <string name="contact_action_message">رسالة</string>
     <string name="contact_action_email">بريد إلكتروني</string>
     <string name="contact_actions_open_contact">فتح جهة الاتصال</string>
+    <string name="contact_action_needs_phone_permission">اسمح بإذن الهاتف لإجراء هذه المكالمة</string>
+    <string name="contact_action_failed">يتعذّر فتح هذا الآن</string>
     <string name="contact_actions_choose_number">اختيار رقم</string>
     <string name="contact_action_favorite">إضافة إلى المفضّلة</string>
     <string name="contact_action_unfavorite">إزالة من المفضّلة</string>

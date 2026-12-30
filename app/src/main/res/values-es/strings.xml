@@ -229,6 +229,8 @@
     <string name="contact_action_message">Mensaje</string>
     <string name="contact_action_email">Correo</string>
     <string name="contact_actions_open_contact">Abrir contacto</string>
+    <string name="contact_action_needs_phone_permission">Permite el permiso de teléfono para hacer esta llamada</string>
+    <string name="contact_action_failed">No se puede abrir ahora</string>
     <string name="contact_actions_choose_number">Elige un número</string>
     <string name="contact_action_favorite">Favorito</string>
     <string name="contact_action_unfavorite">Quitar de favoritos</string>

@@ -230,6 +230,8 @@
     <string name="contact_action_message">הודעה</string>
     <string name="contact_action_email">אימייל</string>
     <string name="contact_actions_open_contact">פתיחת איש קשר</string>
+    <string name="contact_action_needs_phone_permission">כדי לבצע את השיחה הזו, יש לאשר את הרשאת הטלפון</string>
+    <string name="contact_action_failed">אי אפשר לפתוח את זה כרגע</string>
     <string name="contact_actions_choose_number">בחר מספר</string>
     <string name="contact_action_favorite">מועדף</string>
     <string name="contact_action_unfavorite">הסרה מהמועדפים</string>

@@ -229,6 +229,8 @@
     <string name="contact_action_message">Mesaj</string>
     <string name="contact_action_email">E-mail</string>
     <string name="contact_actions_open_contact">Deschide contactul</string>
+    <string name="contact_action_needs_phone_permission">Acordați permisiunea Telefon pentru a efectua acest apel</string>
+    <string name="contact_action_failed">Nu se poate deschide acum</string>
     <string name="contact_actions_choose_number">Alege un număr</string>
     <string name="contact_action_favorite">Favorit</string>
     <string name="contact_action_unfavorite">Elimină din favorite</string>

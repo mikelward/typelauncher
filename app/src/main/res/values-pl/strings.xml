@@ -230,6 +230,8 @@
     <string name="contact_action_message">Wiadomość</string>
     <string name="contact_action_email">E-mail</string>
     <string name="contact_actions_open_contact">Otwórz kontakt</string>
+    <string name="contact_action_needs_phone_permission">Zezwól na uprawnienie Telefon, aby wykonać to połączenie</string>
+    <string name="contact_action_failed">Nie można tego teraz otworzyć</string>
     <string name="contact_actions_choose_number">Wybierz numer</string>
     <string name="contact_action_favorite">Ulubiony</string>
     <string name="contact_action_unfavorite">Usuń z ulubionych</string>
