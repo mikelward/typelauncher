@@ -177,8 +177,9 @@ class KnownAppsTest {
         assertEquals(AppCategory.Games, knownAppCategory("com.example.dd", "The Darkside Detective"))
         // The maintainer, 2026-11-19: a Security folder.
         assertEquals(AppCategory.Security, knownAppCategory("com.x8bit.bitwarden"))
+        assertEquals(AppCategory.Security, knownAppCategory("app.byteward"))
         assertEquals(AppCategory.Security, knownAppCategory("com.google.android.apps.authenticator2"))
-        for (label in listOf("1Password", "Microsoft Authenticator", "Norton 360", "Incogni", "Proton Pass", "Password Safe")) {
+        for (label in listOf("1Password", "Byteward", "Microsoft Authenticator", "Norton 360", "Incogni", "Proton Pass", "Password Safe")) {
             assertEquals(label, AppCategory.Security, knownAppCategory("com.example.sec", label))
         }
         assertNull(knownAppCategory("com.example.af", "Aura Frames"))

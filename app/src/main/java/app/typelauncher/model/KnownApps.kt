@@ -530,7 +530,7 @@ private val LABEL_BRANDS: List<Pair<String, AppCategory>> = listOf(
 ) + listOf(
     // Password managers, authenticators and privacy monitoring (maintainer,
     // 2026-11-19). Not "keeper" (goalkeeper games) or "aura" (Aura Frames).
-    "1password", "bitwarden", "lastpass", "dashlane", "keepass", "keepassdx", "keepass2android",
+    "1password", "bitwarden", "byteward", "lastpass", "dashlane", "keepass", "keepassdx", "keepass2android",
     "nordpass", "proton pass", "enpass", "roboform", "authy", "aegis", "2fas", "yubico",
     "norton", "avast", "avg", "malwarebytes", "mcafee", "kaspersky", "bitdefender", "incogni",
     "deleteme", "lifelock", "okta verify",
@@ -1241,7 +1241,7 @@ private val KNOWN_PACKAGES = listOf(
         com.rover.android com.chewy.android org.inaturalist.android
     """,
     AppCategory.Security to """
-        com.google.android.apps.authenticator2 com.x8bit.bitwarden com.agilebits.onepassword
+        com.google.android.apps.authenticator2 com.x8bit.bitwarden app.byteward com.agilebits.onepassword
         com.azure.authenticator com.authy.authy com.lastpass.lpandroid com.dashlane
         com.beemdevelopment.aegis com.kunzisoft.keepass.free com.kunzisoft.keepass.pro
         com.yubico.yubioath proton.android.pass org.malwarebytes.antimalware
