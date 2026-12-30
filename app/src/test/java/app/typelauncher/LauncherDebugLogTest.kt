@@ -122,7 +122,7 @@ class LauncherDebugLogTest {
     fun intentSummaryRedactsItsData() {
         val intent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", "+15550100", null))
 
-        val summary = intent.debugSummary()
+        val summary = intent.logSummary()
 
         assertTrue(summary.full.contains("data=smsto:\u2026"))
         assertTrue("the dialed number must never reach the log", !summary.full.contains("5550100"))
@@ -139,7 +139,7 @@ class LauncherDebugLogTest {
             `package` = "com.example.messages"
         }
 
-        val summary = intent.debugSummary()
+        val summary = intent.logSummary()
 
         assertTrue(summary.full.contains("package=com.example.messages"))
         assertTrue("app identity must not reach Crashlytics", !summary.mirrored.contains("com.example.messages"))
@@ -157,7 +157,7 @@ class LauncherDebugLogTest {
             putExtra("com.example.mail.EXTRA_SECRET", 1)
         }
 
-        val summary = hostile.debugSummary()
+        val summary = hostile.logSummary()
 
         assertTrue("the on-device log keeps it", summary.full.contains("com.example.mail.ACTION_SECRET"))
         assertTrue("a caller-chosen action can name a package", !summary.mirrored.contains("com.example.mail"))
@@ -166,8 +166,8 @@ class LauncherDebugLogTest {
 
         val framework = Intent(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_HOME) }
 
-        assertTrue(framework.debugSummary().mirrored.contains("android.intent.action.MAIN"))
-        assertTrue(framework.debugSummary().mirrored.contains("android.intent.category.HOME"))
+        assertTrue(framework.logSummary().mirrored.contains("android.intent.action.MAIN"))
+        assertTrue(framework.logSummary().mirrored.contains("android.intent.category.HOME"))
     }
 
     // A namespace-prefix test would wave this through: nothing stops a caller
@@ -179,7 +179,7 @@ class LauncherDebugLogTest {
             putExtra("app.typelauncher.carol@example.com", 1)
         }
 
-        val mirrored = spoofed.debugSummary().mirrored
+        val mirrored = spoofed.logSummary().mirrored
 
         assertTrue("a prefix is not a namespace claim", !mirrored.contains("alice@example.com"))
         assertTrue(!mirrored.contains("bob@example.com"))
@@ -189,10 +189,10 @@ class LauncherDebugLogTest {
     @Test
     fun aCustomSchemeIsWithheldWhileAStandardOneIsKept() {
         val custom = Intent(Intent.ACTION_VIEW, Uri.parse("com-example-mail://open"))
-        assertTrue(!custom.debugSummary().mirrored.contains("com-example-mail"))
+        assertTrue(!custom.logSummary().mirrored.contains("com-example-mail"))
 
         val standard = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/x"))
-        assertTrue(standard.debugSummary().mirrored.contains("data=https:"))
+        assertTrue(standard.logSummary().mirrored.contains("data=https:"))
     }
 
     // This is a type-to-search launcher: keys pressed on the home screen are
@@ -202,7 +202,7 @@ class LauncherDebugLogTest {
     fun keyEventSummaryWithholdsWhichKeyFromTheMirror() {
         val event = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_A)
 
-        val summary = event.debugSummary()
+        val summary = event.logSummary()
 
         assertTrue(summary.full.contains("keyCode=${KeyEvent.KEYCODE_A}"))
         assertTrue("keystrokes are search history", !summary.mirrored.contains("keyCode=${KeyEvent.KEYCODE_A}"))
@@ -228,6 +228,28 @@ class LauncherDebugLogTest {
             "a run of key codes reconstructs the user's query",
             !line.contains(KeyEvent.KEYCODE_A.toString()),
         )
+    }
+
+    // The logger renders a type it doesn't know as its class name, which R8 then
+    // shortens: a release bug report read `startActivity intent=zq2`, saying
+    // nothing about what was started.
+    @Test
+    fun aLoggedIntentIsReadableOnDeviceAndWithheldOffIt() {
+        val call = "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(Uri.parse("content://com.android.contacts/data/4321"), call)
+            .setPackage("com.whatsapp")
+
+        fun line(leavingDevice: Boolean) =
+            formatLogMessage("startActivity intent=%s", arrayOf(intent.debugSummary()), leavingDevice)
+
+        val onDevice = line(leavingDevice = false)
+        assertTrue(onDevice, onDevice.contains("action=android.intent.action.VIEW"))
+        assertTrue(onDevice, onDevice.contains("package=com.whatsapp"))
+        assertTrue(onDevice, onDevice.contains("type=$call"))
+        assertTrue("the contact's row id stays out of the log", !onDevice.contains("4321"))
+        assertEquals("startActivity intent=$OFF_DEVICE_PLACEHOLDER", line(leavingDevice = true))
+        assertTrue("the MIME type names an app", !intent.logSummary().mirrored.contains("whatsapp"))
     }
 
     @Test

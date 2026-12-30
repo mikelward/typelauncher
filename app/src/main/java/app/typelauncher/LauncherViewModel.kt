@@ -6966,8 +6966,9 @@ internal class LauncherViewModel(
     }
 
     private fun startActivity(intent: Intent) {
-        LauncherDebugLog.event("startActivity intent=%s", intent.debugSummary())
-        app.startActivity(intent.asLauncherTaskIntent())
+        val taskIntent = intent.asLauncherTaskIntent()
+        LauncherDebugLog.event("startActivity intent=%s", taskIntent.debugSummary())
+        app.startActivity(taskIntent)
     }
 
     private fun loadAgendaState(): AgendaUiState {
