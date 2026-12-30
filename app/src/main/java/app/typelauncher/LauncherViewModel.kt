@@ -6965,8 +6965,10 @@ internal class LauncherViewModel(
         }
     }
 
+    // Opening an app from its icon adds its own front-door flags first; see
+    // [asLauncherTaskIntent] for why nothing else may have them.
     private fun startActivity(intent: Intent) {
-        val taskIntent = intent.asLauncherTaskIntent()
+        val taskIntent = intent.asNewTaskIntent()
         LauncherDebugLog.event("startActivity intent=%s", taskIntent.debugSummary())
         app.startActivity(taskIntent)
     }

@@ -979,7 +979,12 @@ class MainActivityRobolectricScreenshotTest {
             designReview.endMillis,
             startedIntent.getLongExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, 0L),
         )
-        assertStandardLauncherFlags(startedIntent)
+        assertEquals(
+            "An event opens on top of the calendar, not as its icon would",
+            Intent.FLAG_ACTIVITY_NEW_TASK,
+            startedIntent.flags and
+                (Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED),
+        )
     }
 
     @Test
