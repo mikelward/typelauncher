@@ -374,6 +374,11 @@ class LauncherViewModelContentSearchTest {
         assertEquals("smsto:+15550100", started.data.toString())
         assertNull("Acting closes the sheet", viewModel.uiState.value.contactActionsMode)
         assertEquals("Acting clears the search", "", viewModel.uiState.value.query)
+        val logged = LauncherDebugLog.snapshot().last { it.contains("startActivity intent=") }
+        assertTrue(
+            "the log shows the flags the intent was really started with: $logged",
+            logged.contains("flags=0x" + Integer.toHexString(started.flags)),
+        )
     }
 
     @Test

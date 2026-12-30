@@ -136,12 +136,12 @@ internal object LauncherDebugLog : DebugLog() {
  * possible: as a plain string the summary would be withheld whole, and a
  * launch failure nobody can diagnose is a loss of its own.
  */
-internal fun Intent?.debugSummary(): LogSummary {
+internal fun Intent?.logSummary(): LogSummary {
     if (this == null) return LogSummary("null", "null")
     val categories = categories?.sorted().orEmpty()
     val flagsText = " flags=0x" + Integer.toHexString(flags)
     val dataSummary = data.redactedSummary()
-    val extrasSummary = extras.debugSummary()
+    val extrasSummary = extras.logSummary()
 
     fun head(actionText: String, categoriesText: String) =
         "action=$actionText categories=$categoriesText$flagsText"
@@ -156,9 +156,10 @@ internal fun Intent?.debugSummary(): LogSummary {
 
     return LogSummary(
         full = "$fullHead component=${component?.flattenToShortString() ?: "null"} " +
-            "package=${`package` ?: "null"} data=$fullData extras=${extrasSummary.full}",
+            "package=${`package` ?: "null"} data=$fullData type=${type ?: "null"} extras=${extrasSummary.full}",
         mirrored = "$mirroredHead component=$OFF_DEVICE_PLACEHOLDER " +
-            "package=$OFF_DEVICE_PLACEHOLDER data=$mirroredData extras=${extrasSummary.mirrored}",
+            "package=$OFF_DEVICE_PLACEHOLDER data=$mirroredData " +
+            "type=${if (type == null) "null" else OFF_DEVICE_PLACEHOLDER} extras=${extrasSummary.mirrored}",
     )
 }
 
@@ -298,7 +299,7 @@ internal fun Uri?.redactedSummary(): String {
  * withholds the rest while still showing how many extras there were and of
  * what types — which is what an extras-shape bug is actually read for.
  */
-internal fun Bundle?.debugSummary(): LogSummary {
+internal fun Bundle?.logSummary(): LogSummary {
     fun render(mirror: Boolean) = try {
         this?.keySet()
             ?.sorted()
@@ -328,7 +329,7 @@ internal fun Bundle?.debugSummary(): LogSummary {
  * key or a swallowed event is actually diagnosed from, and none of it says
  * which key it was.
  */
-internal fun KeyEvent?.debugSummary(): LogSummary {
+internal fun KeyEvent?.logSummary(): LogSummary {
     if (this == null) return LogSummary("null", "null")
     val tail = "repeat=$repeatCount downTime=$downTime eventTime=$eventTime"
     return LogSummary(
@@ -337,7 +338,7 @@ internal fun KeyEvent?.debugSummary(): LogSummary {
     )
 }
 
-internal fun Window.debugSummary(): LogSummary {
+internal fun Window.logSummary(): LogSummary {
     val text = "attributes={type=${attributes.type}, flags=0x${attributes.flags.toString(16)}, " +
         "softInputMode=0x${attributes.softInputMode.toString(16)}} " +
         "decor=${decorView.width}x${decorView.height} visibility=${decorView.visibility}"
@@ -345,7 +346,7 @@ internal fun Window.debugSummary(): LogSummary {
     return LogSummary(text, text)
 }
 
-internal fun LauncherUiState.debugSummary(): LogSummary {
+internal fun LauncherUiState.logSummary(): LogSummary {
     // Enums, counts and flags only. `queryLength` is deliberately the query's
     // length and never its text, which is search history.
     val text = "destination=$destination lastWidgetPage=$lastWidgetPage " +
@@ -364,3 +365,16 @@ internal fun LauncherUiState.debugSummary(): LogSummary {
         "themeMode=$themeMode playUpdate=${playUpdate::class.simpleName}"
     return LogSummary(text, text)
 }
+
+/**
+ * The summaries as log arguments: the on-device form, as a [String].
+ *
+ * The shared logger renders a type it doesn't know as its class name, so a
+ * [LogSummary] passed to it directly logs nothing but an obfuscated name. As a
+ * [String] it is recorded whole on the device and withheld whole off it.
+ */
+internal fun Intent?.debugSummary(): String = logSummary().full
+internal fun Bundle?.debugSummary(): String = logSummary().full
+internal fun KeyEvent?.debugSummary(): String = logSummary().full
+internal fun Window.debugSummary(): String = logSummary().full
+internal fun LauncherUiState.debugSummary(): String = logSummary().full
