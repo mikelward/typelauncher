@@ -228,6 +228,8 @@
     <string name="contact_action_message">மெசேஜ்</string>
     <string name="contact_action_email">மின்னஞ்சல்</string>
     <string name="contact_actions_open_contact">தொடர்பைத் திறக்கவும்</string>
+    <string name="contact_action_needs_phone_permission">இந்த அழைப்பைச் செய்ய ஃபோன் அனுமதியை வழங்கவும்</string>
+    <string name="contact_action_failed">இதை இப்போது திறக்க முடியவில்லை</string>
     <string name="contact_actions_choose_number">எண்ணைத் தேர்வுசெய்யவும்</string>
     <string name="contact_action_favorite">பிடித்தது</string>
     <string name="contact_action_unfavorite">பிடித்தவற்றிலிருந்து அகற்று</string>

@@ -228,6 +228,8 @@
     <string name="contact_action_message">ମେସେଜ୍</string>
     <string name="contact_action_email">ଇମେଲ୍</string>
     <string name="contact_actions_open_contact">ଯୋଗାଯୋଗ ଖୋଲନ୍ତୁ</string>
+    <string name="contact_action_needs_phone_permission">ଏହି କଲ୍ କରିବାକୁ ଫୋନ୍ ଅନୁମତି ଦିଅନ୍ତୁ</string>
+    <string name="contact_action_failed">ଏହା ଏବେ ଖୋଲିହେବ ନାହିଁ</string>
     <string name="contact_actions_choose_number">ଏକ ନମ୍ବର ବାଛନ୍ତୁ</string>
     <string name="contact_action_favorite">ପସନ୍ଦ</string>
     <string name="contact_action_unfavorite">ପସନ୍ଦରୁ ହଟାନ୍ତୁ</string>

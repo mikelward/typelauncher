@@ -228,6 +228,8 @@
     <string name="contact_action_message">Μήνυμα</string>
     <string name="contact_action_email">Email</string>
     <string name="contact_actions_open_contact">Άνοιγμα επαφής</string>
+    <string name="contact_action_needs_phone_permission">Επιτρέψτε την άδεια Τηλέφωνο για να κάνετε αυτήν την κλήση</string>
+    <string name="contact_action_failed">Δεν είναι δυνατό το άνοιγμα αυτήν τη στιγμή</string>
     <string name="contact_actions_choose_number">Επιλέξτε αριθμό</string>
     <string name="contact_action_favorite">Αγαπημένο</string>
     <string name="contact_action_unfavorite">Κατάργηση από αγαπημένα</string>

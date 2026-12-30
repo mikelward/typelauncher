@@ -192,7 +192,13 @@ private fun ContactActionRow.matchTier(query: String): LauncherMatchTier? {
  */
 internal sealed interface ContactActionKind {
     data class Call(val number: String) : ContactActionKind
-    data class Launch(val intent: Intent) : ContactActionKind
+
+    /**
+     * [permission] is the one the target activity demands of whoever starts it,
+     * if any. WhatsApp's call activity demands `CALL_PHONE`: without it Android
+     * refuses the start, so the launcher asks for it first.
+     */
+    data class Launch(val intent: Intent, val permission: String? = null) : ContactActionKind
 }
 
 // Standard data kinds handled explicitly (Phone, Email) or deliberately not
@@ -354,6 +360,7 @@ internal fun resolveContactChannels(
                             activityLabel = owner.resolveInfo.loadLabel(context.packageManager)
                                 ?.toString()?.takeIf { it.isNotBlank() },
                             intent = owner.intent,
+                            permission = owner.resolveInfo.activityInfo.permission,
                             superPrimary = superPrimary,
                             primary = primary,
                         )
@@ -459,7 +466,7 @@ internal fun resolveContactChannels(
                         ?: appLabel,
                     detail = null,
                     isDefault = row.superPrimary,
-                    kind = ContactActionKind.Launch(row.intent),
+                    kind = ContactActionKind.Launch(row.intent, row.permission),
                 )
             }.distinctBy { it.label },
         )
@@ -583,6 +590,7 @@ private data class AppRow(
     val label: String?,
     val activityLabel: String?,
     val intent: Intent,
+    val permission: String?,
     val superPrimary: Boolean,
     val primary: Boolean,
 )

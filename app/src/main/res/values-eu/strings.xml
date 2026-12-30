@@ -228,6 +228,8 @@
     <string name="contact_action_message">Mezua</string>
     <string name="contact_action_email">Posta</string>
     <string name="contact_actions_open_contact">Ireki kontaktua</string>
+    <string name="contact_action_needs_phone_permission">Dei hau egiteko, eman telefonoa erabiltzeko baimena</string>
+    <string name="contact_action_failed">Ezin da hau ireki orain</string>
     <string name="contact_actions_choose_number">Aukeratu zenbaki bat</string>
     <string name="contact_action_favorite">Gogokoa</string>
     <string name="contact_action_unfavorite">Kendu gogokoetatik</string>

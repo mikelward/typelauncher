@@ -228,6 +228,8 @@
     <string name="contact_action_message">Saƙo</string>
     <string name="contact_action_email">Imel</string>
     <string name="contact_actions_open_contact">Buɗe lambar sadarwa</string>
+    <string name="contact_action_needs_phone_permission">Ba da izinin Waya don yin wannan kiran</string>
+    <string name="contact_action_failed">Ba za a iya buɗe wannan yanzu ba</string>
     <string name="contact_actions_choose_number">Zaɓi lamba</string>
     <string name="contact_action_favorite">Fifiko</string>
     <string name="contact_action_unfavorite">Cire daga fifiko</string>

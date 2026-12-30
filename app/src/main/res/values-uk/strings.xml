@@ -230,6 +230,8 @@
     <string name="contact_action_message">Повідомлення</string>
     <string name="contact_action_email">Електронна пошта</string>
     <string name="contact_actions_open_contact">Відкрити контакт</string>
+    <string name="contact_action_needs_phone_permission">Щоб зателефонувати, надайте дозвіл «Телефон»</string>
+    <string name="contact_action_failed">Зараз не вдається це відкрити</string>
     <string name="contact_actions_choose_number">Виберіть номер</string>
     <string name="contact_action_favorite">Улюблене</string>
     <string name="contact_action_unfavorite">Видалити з улюбленого</string>

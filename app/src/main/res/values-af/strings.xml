@@ -228,6 +228,8 @@
     <string name="contact_action_message">Boodskap</string>
     <string name="contact_action_email">E-pos</string>
     <string name="contact_actions_open_contact">Maak kontak oop</string>
+    <string name="contact_action_needs_phone_permission">Laat die Foon-toestemming toe om hierdie oproep te maak</string>
+    <string name="contact_action_failed">Kan dit nie nou oopmaak nie</string>
     <string name="contact_actions_choose_number">Kies \'n nommer</string>
     <string name="contact_action_favorite">Gunsteling</string>
     <string name="contact_action_unfavorite">Verwyder gunsteling</string>

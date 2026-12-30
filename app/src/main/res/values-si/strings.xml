@@ -228,6 +228,8 @@
     <string name="contact_action_message">පණිවිඩය</string>
     <string name="contact_action_email">ඊමේල්</string>
     <string name="contact_actions_open_contact">සම්බන්ධතාව විවෘත කරන්න</string>
+    <string name="contact_action_needs_phone_permission">මෙම ඇමතුම ගැනීමට දුරකථන අවසරය දෙන්න</string>
+    <string name="contact_action_failed">මෙය දැන් විවෘත කළ නොහැක</string>
     <string name="contact_actions_choose_number">අංකයක් තෝරන්න</string>
     <string name="contact_action_favorite">ප්‍රියතම</string>
     <string name="contact_action_unfavorite">ප්‍රියතමවලින් ඉවත් කරන්න</string>

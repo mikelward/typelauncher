@@ -228,6 +228,8 @@
     <string name="contact_action_message">Viesti</string>
     <string name="contact_action_email">Sähköposti</string>
     <string name="contact_actions_open_contact">Avaa yhteystieto</string>
+    <string name="contact_action_needs_phone_permission">Salli Puhelin-käyttöoikeus, jotta voit soittaa tämän puhelun</string>
+    <string name="contact_action_failed">Tätä ei voi avata nyt</string>
     <string name="contact_actions_choose_number">Valitse numero</string>
     <string name="contact_action_favorite">Suosikki</string>
     <string name="contact_action_unfavorite">Poista suosikeista</string>

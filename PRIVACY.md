@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 2026-12-23_
+_Last updated: 2026-12-30_
 
 Type Launcher is an Android home screen launcher. This policy describes what
 the app does and does not do with your data.
@@ -78,10 +78,13 @@ transmitted off your device by the app.
   either by handing it to Android's telephony service or, if you set Settings →
   "Call using" to "Ask which app", by asking Android which of your apps should
   place it. Either way the call is routed by Android's phone subsystem and your
-  phone app, exactly as if you had dialed it there. If you deny the permission,
+  phone app, exactly as if you had dialed it there. It is also requested when
+  you tap a call offered by another app, such as a WhatsApp voice call, if that
+  app requires it; that app then places the call. If you deny the permission,
   tapping Call opens your default phone app with the number pre-filled instead,
-  so nothing is ever dialed without the permission. The app places no calls on
-  its own and dials nothing you didn't tap.
+  and a call through another app isn't started, so nothing is ever dialed
+  without the permission. The app places no calls on its own and dials nothing
+  you didn't tap.
 - **Expand status bar** (`EXPAND_STATUS_BAR`): expand the system notification
   shade when you pull down on the home screen.
 - **Camera** (`CAMERA`): requested only if you turn on "Wake up using camera"

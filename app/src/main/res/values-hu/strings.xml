@@ -228,6 +228,8 @@
     <string name="contact_action_message">Üzenet</string>
     <string name="contact_action_email">E-mail</string>
     <string name="contact_actions_open_contact">Névjegy megnyitása</string>
+    <string name="contact_action_needs_phone_permission">A hívás indításához adja meg a Telefon engedélyt</string>
+    <string name="contact_action_failed">Ez most nem nyitható meg</string>
     <string name="contact_actions_choose_number">Válasszon számot</string>
     <string name="contact_action_favorite">Kedvenc</string>
     <string name="contact_action_unfavorite">Eltávolítás a kedvencekből</string>

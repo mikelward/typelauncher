@@ -229,6 +229,8 @@
     <string name="contact_action_message">Порука</string>
     <string name="contact_action_email">Имејл</string>
     <string name="contact_actions_open_contact">Отвори контакт</string>
+    <string name="contact_action_needs_phone_permission">Дајте дозволу за телефон да бисте обавили овај позив</string>
+    <string name="contact_action_failed">Ово тренутно не може да се отвори</string>
     <string name="contact_actions_choose_number">Изаберите број</string>
     <string name="contact_action_favorite">Омиљено</string>
     <string name="contact_action_unfavorite">Уклони из омиљених</string>

@@ -228,6 +228,8 @@
     <string name="contact_action_message">Sõnum</string>
     <string name="contact_action_email">E-post</string>
     <string name="contact_actions_open_contact">Ava kontakt</string>
+    <string name="contact_action_needs_phone_permission">Selle kõne tegemiseks andke telefoni luba</string>
+    <string name="contact_action_failed">Seda ei saa praegu avada</string>
     <string name="contact_actions_choose_number">Valige number</string>
     <string name="contact_action_favorite">Lemmik</string>
     <string name="contact_action_unfavorite">Eemalda lemmikutest</string>

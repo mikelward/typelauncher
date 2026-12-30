@@ -229,6 +229,8 @@
     <string name="contact_action_message">Missatge</string>
     <string name="contact_action_email">Correu</string>
     <string name="contact_actions_open_contact">Obre el contacte</string>
+    <string name="contact_action_needs_phone_permission">Permet el permís de telèfon per fer aquesta trucada</string>
+    <string name="contact_action_failed">Ara no es pot obrir</string>
     <string name="contact_actions_choose_number">Tria un número</string>
     <string name="contact_action_favorite">Preferit</string>
     <string name="contact_action_unfavorite">Treu dels preferits</string>

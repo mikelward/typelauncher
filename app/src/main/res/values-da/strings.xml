@@ -228,6 +228,8 @@
     <string name="contact_action_message">Besked</string>
     <string name="contact_action_email">Mail</string>
     <string name="contact_actions_open_contact">Åbn kontakt</string>
+    <string name="contact_action_needs_phone_permission">Giv tilladelse til Telefon for at foretage dette opkald</string>
+    <string name="contact_action_failed">Dette kan ikke åbnes lige nu</string>
     <string name="contact_actions_choose_number">Vælg et nummer</string>
     <string name="contact_action_favorite">Favorit</string>
     <string name="contact_action_unfavorite">Fjern favorit</string>

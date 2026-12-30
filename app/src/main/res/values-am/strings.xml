@@ -228,6 +228,8 @@
     <string name="contact_action_message">መልእክት</string>
     <string name="contact_action_email">ኢሜይል</string>
     <string name="contact_actions_open_contact">እውቂያን ክፈት</string>
+    <string name="contact_action_needs_phone_permission">ይህን ጥሪ ለማድረግ የስልክ ፈቃዱን ይፍቀዱ</string>
+    <string name="contact_action_failed">ይህን አሁን መክፈት አልተቻለም</string>
     <string name="contact_actions_choose_number">ቁጥር ይምረጡ</string>
     <string name="contact_action_favorite">ተወዳጅ</string>
     <string name="contact_action_unfavorite">ከተወዳጆች አስወግድ</string>

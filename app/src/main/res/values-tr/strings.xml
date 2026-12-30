@@ -228,6 +228,8 @@
     <string name="contact_action_message">Mesaj</string>
     <string name="contact_action_email">E-posta</string>
     <string name="contact_actions_open_contact">Kişiyi aç</string>
+    <string name="contact_action_needs_phone_permission">Bu aramayı yapmak için Telefon iznini verin</string>
+    <string name="contact_action_failed">Bu şu anda açılamıyor</string>
     <string name="contact_actions_choose_number">Bir numara seçin</string>
     <string name="contact_action_favorite">Favori</string>
     <string name="contact_action_unfavorite">Favorilerden kaldır</string>

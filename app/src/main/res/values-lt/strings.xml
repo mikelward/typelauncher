@@ -230,6 +230,8 @@
     <string name="contact_action_message">Žinutė</string>
     <string name="contact_action_email">El. paštas</string>
     <string name="contact_actions_open_contact">Atidaryti kontaktą</string>
+    <string name="contact_action_needs_phone_permission">Kad galėtumėte skambinti, suteikite telefono leidimą</string>
+    <string name="contact_action_failed">Šiuo metu nepavyksta to atidaryti</string>
     <string name="contact_actions_choose_number">Pasirinkite numerį</string>
     <string name="contact_action_favorite">Mėgstamiausias</string>
     <string name="contact_action_unfavorite">Pašalinti iš mėgstamiausių</string>

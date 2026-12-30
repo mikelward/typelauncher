@@ -229,6 +229,8 @@
     <string name="contact_action_message">Messaggio</string>
     <string name="contact_action_email">Email</string>
     <string name="contact_actions_open_contact">Apri contatto</string>
+    <string name="contact_action_needs_phone_permission">Concedi l\'autorizzazione Telefono per effettuare questa chiamata</string>
+    <string name="contact_action_failed">Impossibile aprire al momento</string>
     <string name="contact_actions_choose_number">Scegli un numero</string>
     <string name="contact_action_favorite">Preferito</string>
     <string name="contact_action_unfavorite">Rimuovi dai preferiti</string>
