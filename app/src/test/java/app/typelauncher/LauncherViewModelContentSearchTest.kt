@@ -381,6 +381,29 @@ class LauncherViewModelContentSearchTest {
         )
     }
 
+    // Android drops the requested activity when this flag meets an app that
+    // already has a task: a WhatsApp call only brought WhatsApp forward.
+    @Test
+    fun contactAppActionIsNotStartedLikeAnAppIcon() {
+        val viewModel = viewModelWithOpenSheet()
+        val call = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(
+                Uri.parse("content://com.android.contacts/data/202"),
+                "vnd.android.cursor.item/vnd.com.whatsapp.voip.call",
+            )
+            .setPackage("com.whatsapp")
+
+        viewModel.onContactActionSelected(
+            ContactAction("Voice call", detail = null, isDefault = false, kind = ContactActionKind.Launch(call)),
+        )
+        idle()
+
+        val started = shadowOf(context as android.app.Application).nextStartedActivity
+        assertEquals("vnd.android.cursor.item/vnd.com.whatsapp.voip.call", started.type)
+        assertTrue(started.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertEquals(0, started.flags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+    }
+
     @Test
     fun grantedCallPlacesCallThroughTelecom() {
         // The default "Call using: Phone app" hands the number to Telecom, so
